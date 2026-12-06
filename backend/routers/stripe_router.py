@@ -115,7 +115,7 @@ def create_checkout_session(app_id: int, comprador_id: int, db: Session = Depend
         db.commit()
         db.refresh(nueva_tx)
 
-        precio_centavos = round(aplicacion.precio_venta * 100)
+        precio_centavos = round(float(aplicacion.precio_venta) * 100)
         session = stripe.checkout.Session.create(
             payment_method_types=["card"],
             line_items=[

@@ -29,7 +29,7 @@ def _serialize_admin_user(usuario: models.Usuario) -> dict:
         "correo": usuario.correo,
         "rol": usuario.rol,
         "plan_suscripcion": usuario.plan_suscripcion,
-        "fecha_registro": usuario.fecha_ultima_actividad,
+        "fecha_registro": usuario.fecha_registro,
         "telefono": usuario.telefono,
         "descripcion": usuario.descripcion,
         "consultas_ia": usuario.consultas_ia,

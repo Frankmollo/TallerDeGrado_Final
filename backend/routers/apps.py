@@ -1,4 +1,3 @@
-import datetime
 import os
 import shutil
 from typing import List, Optional, Tuple
@@ -104,7 +103,7 @@ def _validate_and_consume_seller_quotas(db: Session, vendedor: models.Usuario) -
             )
 
     limit_manuales = 10 if is_premium else 1
-    hoy = datetime.datetime.utcnow().date()
+    hoy = models.utc_now().date()
     if vendedor.fecha_ultima_actividad:
         last_date = vendedor.fecha_ultima_actividad.date()
         if last_date.month != hoy.month or last_date.year != hoy.year:
@@ -117,7 +116,7 @@ def _validate_and_consume_seller_quotas(db: Session, vendedor: models.Usuario) -
         )
 
     vendedor.manuales_generados_mes += 1
-    vendedor.fecha_ultima_actividad = datetime.datetime.utcnow()
+    vendedor.fecha_ultima_actividad = models.utc_now()
 
 
 def _serialize_portfolio_app(db: Session, app: models.Aplicacion) -> dict:
@@ -125,15 +124,15 @@ def _serialize_portfolio_app(db: Session, app: models.Aplicacion) -> dict:
         models.Transaccion.aplicacion_id == app.id,
         models.Transaccion.estado_pago == models.EstadoPago.COMPLETADO.value,
     ).all()
-    ingresos = sum(tx.monto_pagado for tx in completed_sales)
+    ingresos = round(sum(float(tx.monto_pagado) for tx in completed_sales), 2)
 
     return {
         "id": app.id,
         "titulo": app.titulo,
         "descripcion": app.descripcion,
         "tecnologia": app.tecnologia,
-        "precio_venta": app.precio_venta,
-        "precio_sugerido": app.precio_sugerido,
+        "precio_venta": float(app.precio_venta),
+        "precio_sugerido": float(app.precio_sugerido),
         "url_codigo": app.url_codigo,
         "url_manual": app.url_manual,
         "imagenes_urls": app.imagenes_urls,
@@ -359,7 +358,7 @@ async def update_app_zip(
     _remove_stored_file(db_app.url_codigo)
 
     db_app.url_codigo = f"/uploads/zips/{zip_filename}"
-    db_app.fecha_actualizacion = datetime.datetime.utcnow()
+    db_app.fecha_actualizacion = models.utc_now()
     db.commit()
     db.refresh(db_app)
 

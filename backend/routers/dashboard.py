@@ -12,7 +12,7 @@ router = APIRouter(prefix="/api/dashboard", tags=["Dashboard (Compras y Ventas)"
 def _serialize_purchase(transaccion: models.Transaccion) -> dict:
     return {
         "id_transaccion": transaccion.id,
-        "monto": transaccion.monto_pagado,
+        "monto": float(transaccion.monto_pagado),
         "fecha": transaccion.fecha,
         "estado": transaccion.estado_pago,
         "aplicacion": {
@@ -29,17 +29,20 @@ def _serialize_sale(transaccion: models.Transaccion, app_titulo: str) -> dict:
     return {
         "id_venta": transaccion.id,
         "fecha": transaccion.fecha,
-        "monto": transaccion.monto_pagado,
+        "monto": float(transaccion.monto_pagado),
         "app_titulo": app_titulo,
         "comprador": buyer_name,
     }
 
 
 def _build_monthly_sales(ventas: list) -> list:
-    mensuales = {month: 0 for month in range(1, 13)}
+    mensuales = {month: 0.0 for month in range(1, 13)}
     for venta in ventas:
         if venta.fecha:
-            mensuales[venta.fecha.month] += venta.monto_pagado
+            mensuales[venta.fecha.month] = round(
+                mensuales[venta.fecha.month] + float(venta.monto_pagado),
+                2,
+            )
     return [
         {"name": calendar.month_abbr[month], "Ventas": amount}
         for month, amount in mensuales.items()
@@ -52,7 +55,10 @@ def _build_top_apps(ventas: list) -> list:
         if not venta.aplicacion:
             continue
         titulo = venta.aplicacion.titulo
-        ingresos_por_app[titulo] = ingresos_por_app.get(titulo, 0) + venta.monto_pagado
+        ingresos_por_app[titulo] = round(
+            ingresos_por_app.get(titulo, 0.0) + float(venta.monto_pagado),
+            2,
+        )
 
     top_sorted = sorted(ingresos_por_app.items(), key=lambda item: item[1], reverse=True)[:3]
     return [{"name": app_name, "Ingresos": amount} for app_name, amount in top_sorted]
@@ -66,8 +72,9 @@ def _build_sales_by_category(ventas: list) -> list:
         categoria_nombre = (
             venta.aplicacion.categoria.nombre if venta.aplicacion.categoria else "Sin categoría"
         )
-        ingresos_por_categoria[categoria_nombre] = (
-            ingresos_por_categoria.get(categoria_nombre, 0) + venta.monto_pagado
+        ingresos_por_categoria[categoria_nombre] = round(
+            ingresos_por_categoria.get(categoria_nombre, 0.0) + float(venta.monto_pagado),
+            2,
         )
 
     return [
@@ -105,7 +112,7 @@ def ver_mis_ventas(vendedor_id: int, db: Session = Depends(get_db)):
         ).all()
 
         for transaccion in transacciones:
-            ventas_totales += transaccion.monto_pagado
+            ventas_totales = round(ventas_totales + float(transaccion.monto_pagado), 2)
             historial.append(_serialize_sale(transaccion, app.titulo))
 
     return {

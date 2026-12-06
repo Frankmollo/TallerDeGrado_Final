@@ -103,7 +103,7 @@ def _reset_expired_counters(usuario: models.Usuario, hoy: datetime.date) -> None
 
 
 def check_and_update_limits(usuario: models.Usuario, action: str) -> None:
-    now = datetime.datetime.utcnow()
+    now = models.utc_now()
     _reset_expired_counters(usuario, now.date())
     usuario.fecha_ultima_actividad = now
 
@@ -215,7 +215,7 @@ def semantic_search(req: SemanticSearchRequest, db: Session = Depends(get_db)):
             "id": app.id,
             "titulo": app.titulo,
             "descripcion": app.descripcion,
-            "precio_venta": app.precio_venta,
+            "precio_venta": float(app.precio_venta),
             "sello_calidad": app.sello_calidad,
             "imagenes_urls": app.imagenes_urls,
             "tecnologia": app.tecnologia,
@@ -257,7 +257,7 @@ def generate_manual(app_id: int, req: AIActionRequest, db: Session = Depends(get
 @router.post("/track")
 def track_interaction(req: TrackRequest, db: Session = Depends(get_db)):
     peso = models.PESOS_INTERACCION.get(req.tipo_accion, 1)
-    hace_diez_min = datetime.datetime.utcnow() - datetime.timedelta(
+    hace_diez_min = models.utc_now() - datetime.timedelta(
         minutes=RECENT_INTERACTION_WINDOW_MINUTES
     )
     reciente = db.query(models.HistorialInteraccion).filter(
@@ -308,7 +308,7 @@ def get_recommendations(usuario_id: int, db: Session = Depends(get_db)):
             "titulo": app.titulo,
             "descripcion": app.descripcion,
             "tecnologia": app.tecnologia,
-            "precio_venta": app.precio_venta,
+            "precio_venta": float(app.precio_venta),
             "sello_calidad": app.sello_calidad,
             "imagenes_urls": app.imagenes_urls,
         }
@@ -331,7 +331,7 @@ def get_recommendations(usuario_id: int, db: Session = Depends(get_db)):
             "id": app.id,
             "titulo": app.titulo,
             "descripcion": app.descripcion,
-            "precio_venta": app.precio_venta,
+            "precio_venta": float(app.precio_venta),
             "tecnologia": app.tecnologia,
             "sello_calidad": app.sello_calidad,
             "imagenes_urls": app.imagenes_urls,

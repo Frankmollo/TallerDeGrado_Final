@@ -147,7 +147,7 @@ def _seed_transactions_and_reviews(
             estado_pago=models.EstadoPago.COMPLETADO.value,
             aplicacion_id=app.id,
             comprador_id=comprador.id,
-            fecha=datetime.datetime.utcnow() - datetime.timedelta(days=random.randint(1, 30)),
+            fecha=models.utc_now() - datetime.timedelta(days=random.randint(1, 30)),
         )
         db.add(transaction)
         db.flush()

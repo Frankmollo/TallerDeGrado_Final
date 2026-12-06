@@ -1,10 +1,28 @@
 import datetime
 import enum
 
-from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Column,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
 from sqlalchemy.orm import relationship
 
 from database import Base
+
+
+def utc_now() -> datetime.datetime:
+    return datetime.datetime.now(datetime.timezone.utc)
 
 
 class RolUsuario(enum.Enum):
@@ -30,25 +48,68 @@ class PlanSuscripcion(enum.Enum):
     PREMIUM = "PREMIUM"
 
 
+PESOS_INTERACCION = {
+    "visita": 2,
+    "ver_doc": 3,
+    "compra": 5,
+    "busqueda_ia": 1,
+}
+
+
 class Usuario(Base):
     __tablename__ = "usuarios"
+    __table_args__ = (
+        CheckConstraint(
+            "rol IN ('VENDEDOR', 'COMPRADOR', 'ADMIN')",
+            name="ck_usuarios_rol",
+        ),
+        CheckConstraint(
+            "plan_suscripcion IN ('BASICO', 'PREMIUM')",
+            name="ck_usuarios_plan_suscripcion",
+        ),
+        CheckConstraint("consultas_ia >= 0", name="ck_usuarios_consultas_ia_non_negative"),
+        CheckConstraint(
+            "sugerencias_precio_diarias >= 0",
+            name="ck_usuarios_sugerencias_diarias_non_negative",
+        ),
+        CheckConstraint(
+            "manuales_generados_mes >= 0",
+            name="ck_usuarios_manuales_mes_non_negative",
+        ),
+    )
 
-    id = Column(Integer, primary_key=True, index=True)
-    nombre = Column(String, index=True)
-    correo = Column(String, unique=True, index=True)
-    password_hash = Column(String)
-    rol = Column(String)
-    plan_suscripcion = Column(String, default=PlanSuscripcion.BASICO.value)
-    consultas_ia = Column(Integer, default=0)
-    sugerencias_precio_diarias = Column(Integer, default=0)
-    manuales_generados_mes = Column(Integer, default=0)
-    fecha_ultima_actividad = Column(DateTime, default=datetime.datetime.utcnow)
-    stripe_customer = Column(String, nullable=True)
-    telefono = Column(String, nullable=True)
+    id = Column(Integer, primary_key=True)
+    nombre = Column(String(150), nullable=False, index=True)
+    correo = Column(String(255), nullable=False, unique=True, index=True)
+    password_hash = Column(String(255), nullable=False)
+    rol = Column(String(20), nullable=False, index=True)
+    plan_suscripcion = Column(
+        String(20),
+        nullable=False,
+        default=PlanSuscripcion.BASICO.value,
+        server_default=text("'BASICO'"),
+    )
+    consultas_ia = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    sugerencias_precio_diarias = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    manuales_generados_mes = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    fecha_registro = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=func.now(),
+    )
+    fecha_ultima_actividad = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=func.now(),
+    )
+    stripe_customer = Column(String(120), nullable=True, index=True)
+    telefono = Column(String(40), nullable=True)
     descripcion = Column(Text, nullable=True)
-    foto_url = Column(String, nullable=True)
-    reset_token = Column(String, nullable=True)
-    reset_token_expiry = Column(DateTime, nullable=True)
+    foto_url = Column(String(500), nullable=True)
+    reset_token = Column(String(64), nullable=True, index=True)
+    reset_token_expiry = Column(DateTime(timezone=True), nullable=True)
 
     aplicaciones_publicadas = relationship(
         "Aplicacion",
@@ -60,47 +121,98 @@ class Usuario(Base):
         back_populates="comprador",
         foreign_keys="Transaccion.comprador_id",
     )
-    resenas = relationship("Resena", back_populates="usuario")
-    notificaciones = relationship("Notificacion", back_populates="usuario")
-    historial_consultas = relationship("HistorialConsulta", back_populates="usuario")
+    resenas = relationship("Resena", back_populates="usuario", cascade="all, delete-orphan")
+    notificaciones = relationship(
+        "Notificacion",
+        back_populates="usuario",
+        cascade="all, delete-orphan",
+    )
+    interacciones = relationship(
+        "HistorialInteraccion",
+        back_populates="usuario",
+        cascade="all, delete-orphan",
+    )
+    suscripciones_push = relationship(
+        "SuscripcionPush",
+        back_populates="usuario",
+        cascade="all, delete-orphan",
+    )
+    reportes_realizados = relationship(
+        "Reporte",
+        back_populates="usuario",
+        cascade="all, delete-orphan",
+    )
 
 
 class Categoria(Base):
     __tablename__ = "categorias"
 
-    id = Column(Integer, primary_key=True, index=True)
-    nombre = Column(String, unique=True, index=True)
-    descripcion = Column(String)
-    icono = Column(String)
+    id = Column(Integer, primary_key=True)
+    nombre = Column(String(120), nullable=False, unique=True, index=True)
+    descripcion = Column(String(500), nullable=False, default="", server_default=text("''"))
+    icono = Column(String(80), nullable=False, default="FaLaptopCode", server_default=text("'FaLaptopCode'"))
 
     aplicaciones = relationship("Aplicacion", back_populates="categoria")
 
 
 class Aplicacion(Base):
     __tablename__ = "aplicaciones"
+    __table_args__ = (
+        CheckConstraint(
+            "estado IN ('ACTIVA', 'INACTIVA', 'EN_REVISION')",
+            name="ck_aplicaciones_estado",
+        ),
+        CheckConstraint("precio_venta >= 0", name="ck_aplicaciones_precio_venta_non_negative"),
+        CheckConstraint("precio_sugerido >= 0", name="ck_aplicaciones_precio_sugerido_non_negative"),
+        CheckConstraint("visitas >= 0", name="ck_aplicaciones_visitas_non_negative"),
+        Index("ix_aplicaciones_estado_fecha", "estado", "fecha_publicacion"),
+    )
 
-    id = Column(Integer, primary_key=True, index=True)
-    titulo = Column(String, index=True)
-    descripcion = Column(Text)
-    tecnologia = Column(String)
-    precio_sugerido = Column(Float)
-    precio_venta = Column(Float)
-    url_codigo = Column(String, nullable=True)
-    url_manual = Column(String, nullable=True)
+    id = Column(Integer, primary_key=True)
+    titulo = Column(String(200), nullable=False, index=True)
+    descripcion = Column(Text, nullable=False)
+    tecnologia = Column(String(300), nullable=False)
+    precio_sugerido = Column(Numeric(10, 2), nullable=False, default=0, server_default=text("0.00"))
+    precio_venta = Column(Numeric(10, 2), nullable=False)
+    url_codigo = Column(String(500), nullable=True)
+    url_manual = Column(String(500), nullable=True)
     manual_markdown = Column(Text, nullable=True)
     imagenes_urls = Column(Text, nullable=True)
-    sello_calidad = Column(Boolean, default=False)
-    fecha_publicacion = Column(DateTime, default=datetime.datetime.utcnow)
-    fecha_actualizacion = Column(
-        DateTime,
-        default=datetime.datetime.utcnow,
-        onupdate=datetime.datetime.utcnow,
+    sello_calidad = Column(Boolean, nullable=False, default=False, server_default=text("false"), index=True)
+    fecha_publicacion = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=func.now(),
     )
-    visitas = Column(Integer, default=0)
-    estado = Column(String, default=EstadoApp.ACTIVA.value)
+    fecha_actualizacion = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        onupdate=utc_now,
+        server_default=func.now(),
+    )
+    visitas = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    estado = Column(
+        String(20),
+        nullable=False,
+        default=EstadoApp.ACTIVA.value,
+        server_default=text("'ACTIVA'"),
+        index=True,
+    )
 
-    vendedor_id = Column(Integer, ForeignKey("usuarios.id"))
-    categoria_id = Column(Integer, ForeignKey("categorias.id"))
+    vendedor_id = Column(
+        Integer,
+        ForeignKey("usuarios.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    categoria_id = Column(
+        Integer,
+        ForeignKey("categorias.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
 
     vendedor = relationship("Usuario", back_populates="aplicaciones_publicadas")
     categoria = relationship("Categoria", back_populates="aplicaciones")
@@ -110,8 +222,18 @@ class Aplicacion(Base):
         back_populates="aplicacion",
         cascade="all, delete-orphan",
     )
-    vectores = relationship(
-        "VectorAplicacion",
+    visitas_app = relationship(
+        "VisitaApp",
+        back_populates="aplicacion",
+        cascade="all, delete-orphan",
+    )
+    interacciones = relationship(
+        "HistorialInteraccion",
+        back_populates="aplicacion",
+        cascade="all, delete-orphan",
+    )
+    reportes = relationship(
+        "Reporte",
         back_populates="aplicacion",
         cascade="all, delete-orphan",
     )
@@ -120,21 +242,52 @@ class Aplicacion(Base):
     def promedio_resenas(self) -> float:
         if not self.resenas:
             return 5.0
-        total_stars = sum(resena.estrellas for resena in self.resenas)
+        total_stars = sum(float(resena.estrellas) for resena in self.resenas)
         return round(total_stars / len(self.resenas), 1)
 
 
 class Transaccion(Base):
     __tablename__ = "transacciones"
+    __table_args__ = (
+        CheckConstraint(
+            "estado_pago IN ('PENDIENTE', 'COMPLETADO', 'FALLIDO')",
+            name="ck_transacciones_estado_pago",
+        ),
+        CheckConstraint("monto_pagado >= 0", name="ck_transacciones_monto_non_negative"),
+        Index("ix_transacciones_comprador_estado", "comprador_id", "estado_pago"),
+        Index("ix_transacciones_app_estado", "aplicacion_id", "estado_pago"),
+    )
 
-    id = Column(Integer, primary_key=True, index=True)
-    stripe_session_id = Column(String, nullable=True)
-    monto_pagado = Column(Float)
-    estado_pago = Column(String, default=EstadoPago.PENDIENTE.value)
-    fecha = Column(DateTime, default=datetime.datetime.utcnow)
+    id = Column(Integer, primary_key=True)
+    stripe_session_id = Column(String(255), nullable=True, unique=True, index=True)
+    monto_pagado = Column(Numeric(10, 2), nullable=False)
+    estado_pago = Column(
+        String(20),
+        nullable=False,
+        default=EstadoPago.PENDIENTE.value,
+        server_default=text("'PENDIENTE'"),
+        index=True,
+    )
+    fecha = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=func.now(),
+        index=True,
+    )
 
-    aplicacion_id = Column(Integer, ForeignKey("aplicaciones.id"))
-    comprador_id = Column(Integer, ForeignKey("usuarios.id"))
+    aplicacion_id = Column(
+        Integer,
+        ForeignKey("aplicaciones.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    comprador_id = Column(
+        Integer,
+        ForeignKey("usuarios.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
 
     aplicacion = relationship("Aplicacion", back_populates="transacciones")
     comprador = relationship("Usuario", back_populates="compras")
@@ -142,109 +295,184 @@ class Transaccion(Base):
 
 class Resena(Base):
     __tablename__ = "resenas"
+    __table_args__ = (
+        CheckConstraint("estrellas >= 1.0 AND estrellas <= 5.0", name="ck_resenas_estrellas_range"),
+        UniqueConstraint("aplicacion_id", "usuario_id", name="uq_resenas_app_usuario"),
+    )
 
-    id = Column(Integer, primary_key=True, index=True)
-    estrellas = Column(Float)
-    comentario = Column(Text)
-    fecha = Column(DateTime, default=datetime.datetime.utcnow)
+    id = Column(Integer, primary_key=True)
+    estrellas = Column(Numeric(2, 1), nullable=False)
+    comentario = Column(Text, nullable=False)
+    fecha = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=func.now(),
+    )
 
-    aplicacion_id = Column(Integer, ForeignKey("aplicaciones.id"))
-    usuario_id = Column(Integer, ForeignKey("usuarios.id"))
+    aplicacion_id = Column(
+        Integer,
+        ForeignKey("aplicaciones.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    usuario_id = Column(
+        Integer,
+        ForeignKey("usuarios.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
 
     aplicacion = relationship("Aplicacion", back_populates="resenas")
     usuario = relationship("Usuario", back_populates="resenas")
 
 
-class HistorialConsulta(Base):
-    __tablename__ = "historial_consultas"
-
-    id = Column(Integer, primary_key=True, index=True)
-    texto_buscado = Column(String)
-    fecha_consulta = Column(DateTime, default=datetime.datetime.utcnow)
-
-    usuario_id = Column(Integer, ForeignKey("usuarios.id"))
-    usuario = relationship("Usuario", back_populates="historial_consultas")
-
-
 class Notificacion(Base):
     __tablename__ = "notificaciones"
+    __table_args__ = (
+        Index("ix_notificaciones_usuario_leido", "usuario_id", "leido"),
+    )
 
-    id = Column(Integer, primary_key=True, index=True)
-    titulo = Column(String)
-    mensaje = Column(Text)
-    leido = Column(Boolean, default=False)
-    fecha_creacion = Column(DateTime, default=datetime.datetime.utcnow)
+    id = Column(Integer, primary_key=True)
+    titulo = Column(String(200), nullable=False)
+    mensaje = Column(Text, nullable=False)
+    leido = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    fecha_creacion = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=func.now(),
+    )
 
-    usuario_id = Column(Integer, ForeignKey("usuarios.id"))
+    usuario_id = Column(
+        Integer,
+        ForeignKey("usuarios.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
     usuario = relationship("Usuario", back_populates="notificaciones")
-
-
-class VectorAplicacion(Base):
-    __tablename__ = "vectores_aplicacion"
-
-    id = Column(Integer, primary_key=True, index=True)
-    tipo_fragmento = Column(String)
-    contenido_texto = Column(Text)
-
-    aplicacion_id = Column(Integer, ForeignKey("aplicaciones.id"))
-    aplicacion = relationship("Aplicacion", back_populates="vectores")
 
 
 class VisitaApp(Base):
     __tablename__ = "visitas_app"
 
-    id = Column(Integer, primary_key=True, index=True)
-    aplicacion_id = Column(Integer, ForeignKey("aplicaciones.id"), index=True)
-    ip_visitante = Column(String, index=True, nullable=True)
-    usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=True)
-    fecha = Column(DateTime, default=datetime.datetime.utcnow)
+    id = Column(Integer, primary_key=True)
+    aplicacion_id = Column(
+        Integer,
+        ForeignKey("aplicaciones.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    ip_visitante = Column(String(64), nullable=True, index=True)
+    usuario_id = Column(
+        Integer,
+        ForeignKey("usuarios.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    fecha = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=func.now(),
+    )
 
-
-PESOS_INTERACCION = {
-    "visita": 2,
-    "ver_doc": 3,
-    "compra": 5,
-    "busqueda_ia": 1,
-}
+    aplicacion = relationship("Aplicacion", back_populates="visitas_app")
 
 
 class HistorialInteraccion(Base):
     __tablename__ = "historial_interacciones"
+    __table_args__ = (
+        CheckConstraint("peso >= 0", name="ck_historial_interacciones_peso_non_negative"),
+        Index("ix_historial_interacciones_usuario_fecha", "usuario_id", "fecha"),
+    )
 
-    id = Column(Integer, primary_key=True, index=True)
-    usuario_id = Column(Integer, ForeignKey("usuarios.id"), index=True)
-    aplicacion_id = Column(Integer, ForeignKey("aplicaciones.id"), index=True)
-    tipo_accion = Column(String, index=True)
-    peso = Column(Integer, default=2)
-    fecha = Column(DateTime, default=datetime.datetime.utcnow)
+    id = Column(Integer, primary_key=True)
+    usuario_id = Column(
+        Integer,
+        ForeignKey("usuarios.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    aplicacion_id = Column(
+        Integer,
+        ForeignKey("aplicaciones.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    tipo_accion = Column(String(50), nullable=False, index=True)
+    peso = Column(Integer, nullable=False, default=2, server_default=text("2"))
+    fecha = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=func.now(),
+    )
 
-    usuario = relationship("Usuario", backref="interacciones")
-    aplicacion = relationship("Aplicacion", backref="interacciones")
+    usuario = relationship("Usuario", back_populates="interacciones")
+    aplicacion = relationship("Aplicacion", back_populates="interacciones")
 
 
 class SuscripcionPush(Base):
     __tablename__ = "suscripciones_push"
 
-    id = Column(Integer, primary_key=True, index=True)
-    usuario_id = Column(Integer, ForeignKey("usuarios.id"), index=True)
-    endpoint = Column(String, unique=True, index=True)
-    p256dh = Column(String)
-    auth = Column(String)
-    fecha_creacion = Column(DateTime, default=datetime.datetime.utcnow)
+    id = Column(Integer, primary_key=True)
+    usuario_id = Column(
+        Integer,
+        ForeignKey("usuarios.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    endpoint = Column(String(1000), nullable=False, unique=True, index=True)
+    p256dh = Column(String(255), nullable=False)
+    auth = Column(String(255), nullable=False)
+    fecha_creacion = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=func.now(),
+    )
 
-    usuario = relationship("Usuario", backref="suscripciones_push")
+    usuario = relationship("Usuario", back_populates="suscripciones_push")
 
 
 class Reporte(Base):
     __tablename__ = "reportes"
+    __table_args__ = (
+        CheckConstraint(
+            "estado IN ('PENDIENTE', 'REVISADO', 'RESUELTO', 'DESCARTADO')",
+            name="ck_reportes_estado",
+        ),
+    )
 
-    id = Column(Integer, primary_key=True, index=True)
-    aplicacion_id = Column(Integer, ForeignKey("aplicaciones.id"), index=True)
-    usuario_id = Column(Integer, ForeignKey("usuarios.id"), index=True)
-    motivo = Column(String)
-    descripcion = Column(Text)
-    estado = Column(String, default="PENDIENTE")
-    fecha_creacion = Column(DateTime, default=datetime.datetime.utcnow)
+    id = Column(Integer, primary_key=True)
+    aplicacion_id = Column(
+        Integer,
+        ForeignKey("aplicaciones.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    usuario_id = Column(
+        Integer,
+        ForeignKey("usuarios.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    motivo = Column(String(150), nullable=False)
+    descripcion = Column(Text, nullable=False)
+    estado = Column(
+        String(20),
+        nullable=False,
+        default="PENDIENTE",
+        server_default=text("'PENDIENTE'"),
+        index=True,
+    )
+    fecha_creacion = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=func.now(),
+    )
 
-    aplicacion = relationship("Aplicacion", backref="reportes")
-    usuario = relationship("Usuario", backref="reportes_realizados")
+    aplicacion = relationship("Aplicacion", back_populates="reportes")
+    usuario = relationship("Usuario", back_populates="reportes_realizados")

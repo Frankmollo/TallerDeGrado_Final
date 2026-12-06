@@ -7,9 +7,11 @@ from sqlalchemy import text
 from database import engine
 
 TABLES_TO_TRUNCATE = (
-    "historial_consultas",
+    "reportes",
+    "suscripciones_push",
+    "historial_interacciones",
+    "visitas_app",
     "notificaciones",
-    "vectores_aplicacion",
     "resenas",
     "transacciones",
     "aplicaciones",

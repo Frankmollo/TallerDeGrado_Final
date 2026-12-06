@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import timedelta
 import os
 import secrets
 import shutil
@@ -88,7 +88,7 @@ def forgot_password(request: schemas.ForgotPasswordRequest, db: Session = Depend
 
     token = str(secrets.randbelow(900000) + 100000)
     db_user.reset_token = token
-    db_user.reset_token_expiry = datetime.utcnow() + timedelta(minutes=RESET_TOKEN_EXPIRY_MINUTES)
+    db_user.reset_token_expiry = models.utc_now() + timedelta(minutes=RESET_TOKEN_EXPIRY_MINUTES)
     db.commit()
 
     return {
@@ -106,7 +106,7 @@ def reset_password(request: schemas.ResetPasswordRequest, db: Session = Depends(
     if not db_user:
         raise HTTPException(status_code=400, detail="Código de recuperación inválido.")
 
-    if db_user.reset_token_expiry is None or db_user.reset_token_expiry < datetime.utcnow():
+    if db_user.reset_token_expiry is None or db_user.reset_token_expiry < models.utc_now():
         raise HTTPException(status_code=400, detail="El código ha expirado. Solicita uno nuevo.")
 
     db_user.password_hash = hash_password(request.nueva_password)
