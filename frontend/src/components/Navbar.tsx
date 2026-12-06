@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faStore,
@@ -8,6 +8,8 @@ import {
   faChevronRight,
   faBell,
   faCheck,
+  faBars,
+  faTimes,
 } from '@fortawesome/free-solid-svg-icons';
 import { useAuth, type NotificationItem } from '../context/AuthContext';
 import './Navbar.css';
@@ -27,12 +29,24 @@ function renderNotificationMessage(message?: string | null) {
 const Navbar: React.FC = () => {
   const { user, logout, notifications, unreadCount, markAsRead, requestPushPermission } = useAuth();
   const [showNotifs, setShowNotifs] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [pushEnabled, setPushEnabled] = useState(
     'Notification' in window && Notification.permission === 'granted'
   );
   const navigate = useNavigate();
+  const location = useLocation();
+
+  useEffect(() => {
+    setMobileMenuOpen(false);
+    setShowNotifs(false);
+  }, [location.pathname, location.search]);
+
+  const closeMobileMenu = () => {
+    setMobileMenuOpen(false);
+  };
 
   const handleLogout = () => {
+    closeMobileMenu();
     logout();
     navigate('/');
   };
@@ -255,7 +269,102 @@ const Navbar: React.FC = () => {
             </>
           )}
         </div>
+
+        <button
+          type="button"
+          className="mobile-menu-toggle"
+          onClick={() => setMobileMenuOpen((prev) => !prev)}
+          aria-label={mobileMenuOpen ? 'Cerrar menú' : 'Abrir menú'}
+          aria-expanded={mobileMenuOpen}
+        >
+          <FontAwesomeIcon icon={mobileMenuOpen ? faTimes : faBars} />
+        </button>
       </div>
+
+      {mobileMenuOpen && (
+        <div className="mobile-drawer">
+          <div className="mobile-drawer-links">
+            {(!user || user.rol !== 'VENDEDOR') && (
+              <Link to="/marketplace" className="mobile-nav-link" onClick={closeMobileMenu}>
+                Explorar Marketplace
+              </Link>
+            )}
+            {user && user.rol === 'VENDEDOR' && (
+              <>
+                <Link to="/portfolio" className="mobile-nav-link" onClick={closeMobileMenu}>
+                  Mis Aplicaciones
+                </Link>
+                <Link to="/sales" className="mobile-nav-link" onClick={closeMobileMenu}>
+                  Ventas
+                </Link>
+              </>
+            )}
+            {user && user.rol === 'COMPRADOR' && (
+              <Link to="/purchases" className="mobile-nav-link" onClick={closeMobileMenu}>
+                Mis Compras
+              </Link>
+            )}
+            {user && user.rol === 'ADMIN' && (
+              <Link
+                to="/admin"
+                className="mobile-nav-link mobile-nav-link-admin"
+                onClick={closeMobileMenu}
+              >
+                Panel Admin
+              </Link>
+            )}
+          </div>
+
+          <div className="mobile-drawer-auth">
+            {user ? (
+              <>
+                <Link
+                  to="/profile"
+                  className="btn btn-outline mobile-auth-btn"
+                  onClick={closeMobileMenu}
+                >
+                  <FontAwesomeIcon icon={faUser} />
+                  Perfil
+                </Link>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="btn btn-primary mobile-auth-btn"
+                >
+                  <FontAwesomeIcon icon={faSignOutAlt} />
+                  Logout
+                </button>
+              </>
+            ) : (
+              <>
+                <Link
+                  to="/demo"
+                  className="btn btn-outline mobile-auth-btn"
+                  style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}
+                  onClick={closeMobileMenu}
+                >
+                  Cuenta Demo
+                </Link>
+                <Link
+                  to="/login"
+                  className="btn btn-outline mobile-auth-btn"
+                  onClick={closeMobileMenu}
+                >
+                  Log in
+                </Link>
+                <Link
+                  to="/register"
+                  className="btn btn-primary mobile-auth-btn"
+                  onClick={closeMobileMenu}
+                >
+                  Get Started
+                  <FontAwesomeIcon icon={faChevronRight} />
+                </Link>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </nav>
   );
 };

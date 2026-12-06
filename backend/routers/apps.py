@@ -27,6 +27,15 @@ UPLOADS_ZIP = "uploads/zips"
 LIMITE_BASIC = 5
 MAX_APP_IMAGES = 5
 ALLOWED_ARCHIVE_EXTENSIONS = (".zip", ".rar")
+ALLOWED_SELLER_STATES = {
+    models.EstadoApp.ACTIVA.value,
+    models.EstadoApp.INACTIVA.value,
+}
+ALLOWED_APP_STATES = {
+    models.EstadoApp.ACTIVA.value,
+    models.EstadoApp.INACTIVA.value,
+    models.EstadoApp.EN_REVISION.value,
+}
 
 CATEGORIAS_SEED = [
     {"nombre": "Gestión Empresarial", "descripcion": "Sistemas ERP, CRM, contabilidad", "icono": "fa-briefcase"},
@@ -136,34 +145,40 @@ def _remove_stored_file(url_path: Optional[str]) -> None:
             pass
 
 
-def _validate_and_consume_seller_quotas(db: Session, vendedor: models.Usuario) -> None:
-    is_premium = vendedor.plan_suscripcion == models.PlanSuscripcion.PREMIUM.value
-
-    if not is_premium:
-        total_apps = db.query(models.Aplicacion).filter(
-            models.Aplicacion.vendedor_id == vendedor.id
-        ).count()
-        if total_apps >= LIMITE_BASIC:
-            raise HTTPException(
-                status_code=403,
-                detail=f"Plan BÁSICO permite máximo {LIMITE_BASIC} aplicaciones. Actualiza a PREMIUM para subir más.",
-            )
-
-    limit_manuales = 10 if is_premium else 1
-    hoy = models.utc_now().date()
-    if vendedor.fecha_ultima_actividad:
-        last_date = vendedor.fecha_ultima_actividad.date()
-        if last_date.month != hoy.month or last_date.year != hoy.year:
-            vendedor.manuales_generados_mes = 0
-
-    if vendedor.manuales_generados_mes >= limit_manuales:
+def _validate_seller_app_limit(db: Session, vendedor: models.Usuario) -> None:
+    if vendedor.plan_suscripcion == models.PlanSuscripcion.PREMIUM.value:
+        return
+    total_apps = db.query(models.Aplicacion).filter(
+        models.Aplicacion.vendedor_id == vendedor.id
+    ).count()
+    if total_apps >= LIMITE_BASIC:
         raise HTTPException(
             status_code=403,
-            detail=f"Has alcanzado el límite de {limit_manuales} manual(es) autogenerado(s) este mes.",
+            detail=f"Plan BÁSICO permite máximo {LIMITE_BASIC} aplicaciones. Actualiza a PREMIUM para subir más.",
         )
 
-    vendedor.manuales_generados_mes += 1
-    vendedor.fecha_ultima_actividad = models.utc_now()
+
+def _validate_app_estado_change(
+    db_app: models.Aplicacion,
+    new_estado: str,
+    current_user: models.Usuario,
+) -> None:
+    is_admin = current_user.rol == models.RolUsuario.ADMIN.value
+    if not is_admin and db_app.estado == models.EstadoApp.EN_REVISION.value:
+        raise HTTPException(
+            status_code=403,
+            detail="Solo un administrador puede aprobar una aplicación en revisión.",
+        )
+    if not is_admin and new_estado not in ALLOWED_SELLER_STATES:
+        raise HTTPException(
+            status_code=400,
+            detail="Solo puedes cambiar el estado entre ACTIVA e INACTIVA.",
+        )
+    if is_admin and new_estado not in ALLOWED_APP_STATES:
+        raise HTTPException(
+            status_code=400,
+            detail="Estado de aplicación no válido.",
+        )
 
 
 def _serialize_portfolio_app(db: Session, app: models.Aplicacion) -> dict:
@@ -359,7 +374,7 @@ async def upload_new_app(
     db: Session = Depends(get_db),
 ):
     resolved_seller_id = current_user.id
-    _validate_and_consume_seller_quotas(db, current_user)
+    _validate_seller_app_limit(db, current_user)
     zip_ext = _validate_archive_extension(
         codigo_zip.filename,
         "El archivo de código debe ser .zip o .rar",
@@ -383,6 +398,16 @@ async def upload_new_app(
         estado=models.EstadoApp.EN_REVISION.value,
     )
     db.add(new_app)
+    db.flush()
+    for idx, web_path in enumerate(all_image_paths):
+        db.add(
+            models.AplicacionImagen(
+                aplicacion_id=new_app.id,
+                url=web_path,
+                orden=idx,
+                es_principal=(idx == 0),
+            )
+        )
     db.commit()
     db.refresh(new_app)
     return new_app
@@ -407,6 +432,7 @@ def update_app(
     if app_update.tecnologia is not None:
         db_app.tecnologia = app_update.tecnologia
     if app_update.estado is not None:
+        _validate_app_estado_change(db_app, app_update.estado, current_user)
         db_app.estado = app_update.estado
     if app_update.manual_markdown is not None:
         db_app.manual_markdown = app_update.manual_markdown
@@ -451,6 +477,15 @@ def toggle_app_estado(
     db: Session = Depends(get_db),
 ):
     db_app = _get_owned_app_or_404(db, app_id, current_user)
+
+    if (
+        db_app.estado == models.EstadoApp.EN_REVISION.value
+        and current_user.rol != models.RolUsuario.ADMIN.value
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="La aplicación está en revisión y debe ser aprobada por un administrador.",
+        )
 
     if db_app.estado == models.EstadoApp.ACTIVA.value:
         db_app.estado = models.EstadoApp.INACTIVA.value
@@ -531,5 +566,18 @@ async def reportar_aplicacion(
         "Advertencia: App Reportada",
         f"Tu aplicación '{app.titulo}' ha sido reportada por '{motivo}'. Por favor revisa que cumpla los lineamientos.",
     )
+
+    admins = (
+        db.query(models.Usuario)
+        .filter(models.Usuario.rol == models.RolUsuario.ADMIN.value)
+        .all()
+    )
+    for admin in admins:
+        await enviar_notificacion(
+            db,
+            admin.id,
+            "Nuevo reporte de aplicación",
+            f"Se reportó '{app.titulo}' por: {motivo}.",
+        )
 
     return {"status": "ok", "message": "Reporte enviado exitosamente."}

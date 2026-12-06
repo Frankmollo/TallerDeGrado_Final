@@ -27,6 +27,8 @@ export interface User {
   plan_suscripcion: string;
   consultas_ia: number;
   manuales_generados_mes?: number;
+  mensajes_chat_ia?: number;
+  sugerencias_precio_diarias?: number;
   telefono?: string;
   descripcion?: string;
   foto_url?: string;

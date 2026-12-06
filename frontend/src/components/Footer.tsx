@@ -19,10 +19,10 @@ const Footer: React.FC = () => {
         <div className="footer-column">
           <h3 className="footer-title">Resources</h3>
           <ul className="footer-links">
-            <li><Link to="/guide">Documentation</Link></li>
-            <li><Link to="/api-reference">API Reference</Link></li>
-            <li><Link to="/ai-guidelines">AI Guidelines</Link></li>
-            <li><Link to="/blog">Blog</Link></li>
+            <li><Link to="/user-guide">Documentation</Link></li>
+            <li><Link to="/user-guide">User Guide</Link></li>
+            <li><Link to="/about">AI Guidelines</Link></li>
+            <li><Link to="/marketplace">Explore Apps</Link></li>
           </ul>
         </div>
 
@@ -32,7 +32,7 @@ const Footer: React.FC = () => {
             <li><Link to="/about">About UAGRM</Link></li>
             <li><Link to="/terms">Terms of Service</Link></li>
             <li><Link to="/privacy">Privacy Policy</Link></li>
-            <li><a href="#">Contact</a></li>
+            <li><Link to="/about">Contact</Link></li>
           </ul>
         </div>
       </div>

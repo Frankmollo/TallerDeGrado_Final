@@ -121,6 +121,23 @@ def _seed_applications(
             app_db.imagenes_urls = app_data["img"]
             db.commit()
             db.refresh(app_db)
+
+        has_gallery = (
+            db.query(models.AplicacionImagen)
+            .filter(models.AplicacionImagen.aplicacion_id == app_db.id)
+            .first()
+        )
+        if not has_gallery and app_data["img"]:
+            db.add(
+                models.AplicacionImagen(
+                    aplicacion_id=app_db.id,
+                    url=app_data["img"],
+                    orden=0,
+                    es_principal=True,
+                )
+            )
+            db.commit()
+
         apps_creadas.append(app_db)
     return apps_creadas
 

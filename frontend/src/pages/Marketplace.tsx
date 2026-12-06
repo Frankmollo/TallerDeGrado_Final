@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { API_URL, apiFetch, resolveMediaUrl } from '../config/api';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -21,6 +21,13 @@ interface Categoria {
   icono: string;
 }
 
+interface AppImageItem {
+  id: number;
+  url: string;
+  orden: number;
+  es_principal: boolean;
+}
+
 interface AppItem {
   id: number;
   titulo: string;
@@ -28,6 +35,7 @@ interface AppItem {
   precio_venta: number;
   tecnologia: string | null;
   url_manual: string | null;
+  imagenes?: AppImageItem[];
   imagenes_urls?: string | null;
   sello_calidad?: boolean;
   razon_ia?: string;
@@ -64,6 +72,12 @@ interface WindowWithSpeechRecognition extends Window {
   webkitSpeechRecognition?: SpeechRecognitionConstructor;
 }
 
+const getCoverRawUrl = (app: AppItem): string | null => {
+  const structuredUrl = app.imagenes?.[0]?.url;
+  if (structuredUrl) return structuredUrl;
+  return app.imagenes_urls || app.url_manual || null;
+};
+
 const buildCoverBackgroundImage = (rawUrls?: string | null): string => {
   if (!rawUrls) return 'none';
   const firstUrl = rawUrls.split(',')[0]?.trim();
@@ -79,15 +93,20 @@ const parseTechnologies = (tecnologia?: string | null): string[] =>
 
 const Marketplace: React.FC = () => {
   const { user, updateLocalUser } = useAuth();
-  const [searchTerm, setSearchTerm] = useState('');
-  const [debouncedSearch, setDebounced] = useState('');
+  const [searchParams] = useSearchParams();
+  const qParam = searchParams.get('q') || '';
+  const sortParam = searchParams.get('sort') || '';
+  const categoryParam = searchParams.get('category') || '';
+
+  const [searchTerm, setSearchTerm] = useState(qParam);
+  const [debouncedSearch, setDebounced] = useState(qParam);
   const [categoriaId, setCategoriaId] = useState('');
   const [categorias, setCategorias] = useState<Categoria[]>([]);
   const [apps, setApps] = useState<AppItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [isAiSearch, setIsAiSearch] = useState(false);
   const [searchTrigger, setSearchTrigger] = useState(0);
-  const [ordering, setOrdering] = useState('fecha_desc');
+  const [ordering, setOrdering] = useState(sortParam === 'top' ? 'valoracion_desc' : 'fecha_desc');
   const [soloGradoA, setSoloGradoA] = useState(false);
 
   const [isListening, setIsListening] = useState(false);
@@ -170,6 +189,33 @@ const Marketplace: React.FC = () => {
       .then(data => setCategorias(Array.isArray(data) ? data : []))
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    setSearchTerm(qParam);
+    setDebounced(qParam);
+  }, [qParam]);
+
+  useEffect(() => {
+    if (sortParam === 'top') {
+      setOrdering('valoracion_desc');
+    } else if (
+      sortParam === 'fecha_desc' ||
+      sortParam === 'precio_asc' ||
+      sortParam === 'precio_desc' ||
+      sortParam === 'valoracion_desc'
+    ) {
+      setOrdering(sortParam);
+    }
+  }, [sortParam]);
+
+  useEffect(() => {
+    if (!categoryParam || categorias.length === 0) return;
+    const normalized = categoryParam.trim().toLowerCase();
+    const matched = categorias.find(c => c.nombre.toLowerCase().includes(normalized));
+    if (matched) {
+      setCategoriaId(String(matched.id));
+    }
+  }, [categoryParam, categorias]);
 
   useEffect(() => {
     if (!isAiSearch) {
@@ -435,7 +481,8 @@ const Marketplace: React.FC = () => {
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '20px' }}>
                 {recommendations.map(app => {
                   const techs = parseTechnologies(app.tecnologia);
-                  const coverImage = buildCoverBackgroundImage(app.imagenes_urls || app.url_manual);
+                  const rawCover = getCoverRawUrl(app);
+                  const coverImage = buildCoverBackgroundImage(rawCover);
                   return (
                     <div
                       key={`rec-${app.id}`}
@@ -460,7 +507,7 @@ const Marketplace: React.FC = () => {
                         borderBottom: '1px solid var(--border-color)',
                         position: 'relative'
                       }}>
-                        {!app.imagenes_urls && (
+                        {!rawCover && (
                           <FontAwesomeIcon icon={faBoxOpen} style={{ fontSize: '36px', color: 'var(--border-color)' }} />
                         )}
                         {app.sello_calidad && (
@@ -573,7 +620,7 @@ const Marketplace: React.FC = () => {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '24px' }}>
             {apps.map(app => {
               const techs = parseTechnologies(app.tecnologia);
-              const rawCover = app.imagenes_urls || app.url_manual;
+              const rawCover = getCoverRawUrl(app);
               const coverImage = buildCoverBackgroundImage(rawCover);
               return (
                 <div key={app.id} className="glass-card" style={{ padding: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
@@ -676,7 +723,11 @@ const Marketplace: React.FC = () => {
 
                     <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', marginBottom: '24px', fontSize: '0.85rem' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-                        <FontAwesomeIcon icon={faStar} style={{ color: '#fbbf24' }} /> {app.promedio_resenas ? app.promedio_resenas.toFixed(1) : '5.0'}
+                        <FontAwesomeIcon
+                          icon={faStar}
+                          style={{ color: app.promedio_resenas && app.promedio_resenas > 0 ? '#fbbf24' : 'var(--text-secondary)' }}
+                        />{' '}
+                        {app.promedio_resenas && app.promedio_resenas > 0 ? app.promedio_resenas.toFixed(1) : 'Nuevo'}
                       </div>
                     </div>
 

@@ -17,6 +17,7 @@ interface Venta {
 interface DashboardData {
   ventas_totales: number;
   cantidad_ventas: number;
+  tasa_conversion?: number;
   historial: Venta[];
 }
 
@@ -100,6 +101,7 @@ const SalesDashboard: React.FC = () => {
 
   const ventasTotales = data?.ventas_totales || 0;
   const cantidadVentas = data?.cantidad_ventas || 0;
+  const tasaConversion = data?.tasa_conversion ?? 0;
   const historial = data?.historial || [];
   const monthlySales = metrics?.ventas_mensuales || [];
   const topApps = metrics?.top_apps || [];
@@ -138,7 +140,7 @@ const SalesDashboard: React.FC = () => {
           <div>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: '4px' }}>Tasa de Conversión</p>
             <h2 style={{ fontSize: '1.8rem', margin: 0 }}>
-              {cantidadVentas > 0 ? '4.8%' : '0.0%'}
+              {`${tasaConversion.toFixed(1)}%`}
             </h2>
           </div>
         </div>

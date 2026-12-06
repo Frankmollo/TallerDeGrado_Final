@@ -90,6 +90,7 @@ def _reset_expired_counters(usuario: models.Usuario, hoy: datetime.date) -> None
     last_date = usuario.fecha_ultima_actividad.date()
     if last_date < hoy:
         usuario.consultas_ia = 0
+        usuario.mensajes_chat_ia = 0
         usuario.sugerencias_precio_diarias = 0
     if last_date.month != hoy.month or last_date.year != hoy.year:
         usuario.manuales_generados_mes = 0
@@ -109,10 +110,10 @@ def check_and_update_limits(usuario: models.Usuario, action: str) -> None:
         usuario.consultas_ia += 1
     elif action == "chat":
         limit = 99999 if is_premium else 5
-        if usuario.consultas_ia >= limit:
+        if usuario.mensajes_chat_ia >= limit:
             limit_label = limit if not is_premium else "ilimitado"
             raise HTTPException(status_code=403, detail=f"Límite diario de chat alcanzado ({limit_label}).")
-        usuario.consultas_ia += 1
+        usuario.mensajes_chat_ia += 1
     elif action == "suggest_price":
         limit = 10 if is_premium else 1
         if usuario.sugerencias_precio_diarias >= limit:

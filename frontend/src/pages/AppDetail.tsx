@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
+import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faArrowLeft,
@@ -30,19 +30,28 @@ import AIChatbot from '../components/AIChatbot';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
-interface AppDetalle {
+interface AppImageItem {
+  id: number;
+  url: string;
+  orden: number;
+  es_principal: boolean;
+}
+
+interface AppDetailData {
   id: number;
   titulo: string;
   descripcion: string;
   precio_venta: number;
   tecnologia: string | null;
   url_manual: string | null;
+  imagenes?: AppImageItem[];
   imagenes_urls: string | null;
   fecha_publicacion: string;
   vendedor_id: number;
   estado: string;
   manual_markdown: string | null;
   sello_calidad: boolean;
+  promedio_resenas?: number;
 }
 
 interface Vendedor {
@@ -57,7 +66,17 @@ interface ReviewItem {
   fecha: string;
 }
 
-const parseGalleryImages = (imagenesUrls: string | null, fallbackUrl: string | null): string[] => {
+const parseGalleryImages = (
+  imagenes: AppImageItem[] | undefined,
+  imagenesUrls: string | null,
+  fallbackUrl: string | null
+): string[] => {
+  if (imagenes && imagenes.length > 0) {
+    return [...imagenes]
+      .sort((a, b) => Number(b.es_principal) - Number(a.es_principal) || a.orden - b.orden)
+      .map(item => resolveMediaUrl(item.url.trim()))
+      .filter(Boolean);
+  }
   if (imagenesUrls) {
     return imagenesUrls
       .split(',')
@@ -89,11 +108,13 @@ const AppDetail: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const { user } = useAuth();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const [app, setApp] = useState<AppDetalle | null>(null);
+  const [app, setApp] = useState<AppDetailData | null>(null);
   const [vendedor, setVendedor] = useState<Vendedor | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [showCanceledBanner, setShowCanceledBanner] = useState(searchParams.get('canceled') === 'true');
 
   const [reviews, setReviews] = useState<ReviewItem[]>([]);
   const [loadingPurchase, setLoadingPurchase] = useState(false);
@@ -107,6 +128,19 @@ const AppDetail: React.FC = () => {
   const [reportMotivo, setReportMotivo] = useState('Contenido inapropiado');
   const [reportDescripcion, setReportDescripcion] = useState('');
   const [reporting, setReporting] = useState(false);
+
+  useEffect(() => {
+    if (searchParams.get('canceled') === 'true') {
+      setShowCanceledBanner(true);
+    }
+  }, [searchParams]);
+
+  const handleDismissCanceledBanner = () => {
+    setShowCanceledBanner(false);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('canceled');
+    setSearchParams(nextParams, { replace: true });
+  };
 
   useEffect(() => {
     let isCancelled = false;
@@ -125,11 +159,11 @@ const AppDetail: React.FC = () => {
         const resApp = await apiFetch(url);
         if (!resApp.ok) throw new Error('Aplicación no encontrada');
 
-        const dataApp: AppDetalle = await resApp.json();
+        const dataApp: AppDetailData = await resApp.json();
         if (isCancelled) return;
 
         setApp(dataApp);
-        setImagesList(parseGalleryImages(dataApp.imagenes_urls, dataApp.url_manual));
+        setImagesList(parseGalleryImages(dataApp.imagenes, dataApp.imagenes_urls, dataApp.url_manual));
 
         const [resVend, resReviews] = await Promise.all([
           fetch(`${API_URL}/auth/profile/${dataApp.vendedor_id}`),
@@ -189,6 +223,8 @@ const AppDetail: React.FC = () => {
   }
 
   const technologies = parseTechnologies(app.tecnologia);
+  const hasReviews = Boolean(app.promedio_resenas && app.promedio_resenas > 0);
+  const ratingText = hasReviews ? (app.promedio_resenas as number).toFixed(1) : 'Sin reseñas';
 
   const handleNextImage = () => {
     if (imagesList.length > 0) {
@@ -284,6 +320,46 @@ const AppDetail: React.FC = () => {
         <FontAwesomeIcon icon={faArrowLeft} /> Volver al Marketplace
       </Link>
 
+      {showCanceledBanner && (
+        <div
+          className="animate-fade-in"
+          style={{
+            background: 'rgba(245, 158, 11, 0.12)',
+            border: '1px solid rgba(245, 158, 11, 0.35)',
+            borderRadius: '12px',
+            padding: '14px 20px',
+            marginBottom: '28px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '16px',
+            color: '#fbbf24'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '0.95rem', fontWeight: 500 }}>
+            <FontAwesomeIcon icon={faExclamationTriangle} />
+            <span>El pago fue cancelado. Puedes intentarlo nuevamente cuando desees.</span>
+          </div>
+          <button
+            type="button"
+            onClick={handleDismissCanceledBanner}
+            aria-label="Cerrar aviso"
+            style={{
+              background: 'none',
+              border: 'none',
+              color: '#fbbf24',
+              cursor: 'pointer',
+              fontSize: '1.1rem',
+              padding: '4px',
+              display: 'flex',
+              alignItems: 'center'
+            }}
+          >
+            <FontAwesomeIcon icon={faTimes} />
+          </button>
+        </div>
+      )}
+
       <div style={{ marginBottom: '48px' }}>
         <h1 style={{
           fontSize: 'clamp(2.5rem, 5vw, 3.8rem)',
@@ -357,6 +433,11 @@ const AppDetail: React.FC = () => {
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-secondary)', fontSize: '0.95rem', marginLeft: '8px' }}>
             <FontAwesomeIcon icon={faCalendarAlt} /> <span>{new Date(app.fecha_publicacion).toLocaleDateString()}</span>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-secondary)', fontSize: '0.95rem', marginLeft: '8px' }}>
+            <FontAwesomeIcon icon={faStar} style={{ color: hasReviews ? '#fbbf24' : 'var(--text-secondary)' }} />
+            <span style={{ color: hasReviews ? '#fff' : 'var(--text-secondary)', fontWeight: 600 }}>{ratingText}</span>
           </div>
         </div>
 
@@ -624,6 +705,13 @@ const AppDetail: React.FC = () => {
                   </button>
                 )}
               </>
+            ) : user.rol === 'ADMIN' ? (
+              <div style={{ background: 'rgba(59, 130, 246, 0.1)', border: '1px solid rgba(59, 130, 246, 0.3)', padding: '16px', borderRadius: '12px', display: 'flex', gap: '12px', alignItems: 'flex-start' }}>
+                <FontAwesomeIcon icon={faShieldHalved} style={{ color: '#60a5fa', marginTop: '4px' }} />
+                <p style={{ color: '#93c5fd', fontSize: '0.95rem', margin: 0, lineHeight: 1.5 }}>
+                  <strong>Sesión de Administrador</strong>. Estás visualizando esta aplicación con permisos administrativos.
+                </p>
+              </div>
             ) : (
               <div style={{ background: 'rgba(245, 158, 11, 0.1)', border: '1px solid rgba(245, 158, 11, 0.3)', padding: '16px', borderRadius: '12px', display: 'flex', gap: '12px', alignItems: 'flex-start' }}>
                 <FontAwesomeIcon icon={faUser} style={{ color: '#f59e0b', marginTop: '4px' }} />

@@ -1,4 +1,4 @@
-import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, useLocation, Link, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
@@ -24,6 +24,46 @@ import DemoMode from './pages/DemoMode';
 import Terms from './pages/Terms';
 import Privacy from './pages/Privacy';
 
+function NotFound() {
+  return (
+    <div
+      className="container"
+      style={{
+        minHeight: 'calc(100vh - 220px)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '120px 20px 60px',
+      }}
+    >
+      <div
+        className="glass-card"
+        style={{
+          maxWidth: '520px',
+          width: '100%',
+          textAlign: 'center',
+          padding: '48px 32px',
+        }}
+      >
+        <h1 style={{ fontSize: '2.25rem', marginBottom: '12px' }}>
+          404 — Página no encontrada
+        </h1>
+        <p style={{ color: 'var(--text-secondary)', marginBottom: '28px', lineHeight: 1.6 }}>
+          La ruta que buscas no existe o fue movida dentro de NexusApp Marketplace.
+        </p>
+        <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap' }}>
+          <Link to="/" className="btn btn-primary">
+            Volver al inicio
+          </Link>
+          <Link to="/marketplace" className="btn btn-outline">
+            Explorar Marketplace
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function MainLayout() {
   const location = useLocation();
   const isAdminRoute = location.pathname.startsWith('/admin');
@@ -36,7 +76,9 @@ function MainLayout() {
           <Route path="apps" element={<AdminApps />} />
           <Route path="reports" element={<AdminReports />} />
           <Route path="users" element={<AdminUsers />} />
+          <Route path="*" element={<Navigate to="/admin" replace />} />
         </Route>
+        <Route path="*" element={<Navigate to="/admin" replace />} />
       </Routes>
     );
   }
@@ -64,6 +106,7 @@ function MainLayout() {
           <Route path="/demo" element={<DemoMode />} />
           <Route path="/terms" element={<Terms />} />
           <Route path="/privacy" element={<Privacy />} />
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </main>
       <Footer />

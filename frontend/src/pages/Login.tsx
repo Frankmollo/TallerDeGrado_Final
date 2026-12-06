@@ -33,7 +33,13 @@ const Login: React.FC = () => {
     const user = await login(email, password);
     setLoading(false);
     if (user) {
-      navigate(user.rol === 'VENDEDOR' ? '/portfolio' : '/marketplace');
+      if (user.rol === 'ADMIN') {
+        navigate('/admin');
+      } else if (user.rol === 'VENDEDOR') {
+        navigate('/portfolio');
+      } else {
+        navigate('/marketplace');
+      }
     } else {
       setError('Correo o contraseña incorrectos. Verifique sus datos o cree una cuenta nueva.');
     }

@@ -36,31 +36,33 @@ const UserGuide: React.FC = () => {
         <h2 style={headingStyle}>1. ¿Cómo registrarse en la plataforma?</h2>
         <p style={bodyTextStyle}>
           Para comenzar a explorar o vender, necesitas una cuenta. Dirígete a la parte superior
-          derecha de la pantalla y haz clic en <strong>Sign Up</strong>. Deberás elegir si quieres
-          ser un <strong>Comprador</strong> (para adquirir apps) o un <strong>Vendedor</strong>{' '}
-          (para publicar tus propios proyectos). Rellena tus datos y estarás listo para comenzar.
+          derecha de la pantalla y haz clic en <strong>Get Started</strong>. Deberás elegir si
+          quieres ser un <strong>Comprador</strong> (para adquirir apps) o un{' '}
+          <strong>Vendedor</strong> (para publicar tus propios proyectos). Rellena tus datos y
+          estarás listo para comenzar.
         </p>
       </div>
 
       <div style={cardStyle}>
-        <h2 style={headingStyle}>2. ¿Cómo comprar usando Códigos QR?</h2>
+        <h2 style={headingStyle}>2. ¿Cómo comprar con Stripe Checkout?</h2>
         <ol style={{ ...bodyTextStyle, paddingLeft: '1.5rem' }}>
           <li style={{ marginBottom: '0.5rem' }}>
             Navega por el catálogo y selecciona la aplicación que deseas.
           </li>
           <li style={{ marginBottom: '0.5rem' }}>
-            Haz clic en el botón verde <strong>&quot;Comprar con QR&quot;</strong>.
+            Haz clic en el botón <strong>&quot;Adquirir Código Fuente&quot;</strong> en la ficha de
+            la aplicación.
           </li>
           <li style={{ marginBottom: '0.5rem' }}>
-            Aparecerá un código QR en tu pantalla. Abre tu aplicación bancaria móvil favorita (Ej:
-            Banco Unión, BNB, Fassil, etc.) y escanea el código.
+            Serás redirigido a <strong>Stripe Checkout</strong> para completar tu pago de forma
+            segura con tarjeta de crédito o débito.
           </li>
           <li style={{ marginBottom: '0.5rem' }}>
-            Confirma el monto. La plataforma detectará automáticamente tu pago en unos segundos
-            mediante el Webhook de Stripe.
+            Una vez confirmado el pago, la plataforma verificará automáticamente tu compra mediante
+            Stripe y habilitará tu acceso.
           </li>
           <li style={{ marginBottom: '0.5rem' }}>
-            ¡Listo! La aplicación aparecerá inmediatamente en tu sección de{' '}
+            ¡Listo! La aplicación quedará disponible para descarga autenticada desde tu sección{' '}
             <strong>Mis Compras</strong>.
           </li>
         </ol>
@@ -69,18 +71,20 @@ const UserGuide: React.FC = () => {
       <div style={cardStyle}>
         <h2 style={headingStyle}>3. ¿Cómo publicar una Aplicación? (Para Vendedores)</h2>
         <p style={{ ...bodyTextStyle, marginBottom: '1rem' }}>
-          Si te registraste como vendedor, tienes acceso al botón{' '}
-          <strong>&quot;Subir App&quot;</strong> en el menú superior.
+          Si te registraste como vendedor, ingresa a <strong>Mi Portafolio</strong> (
+          <code>/portfolio</code>) y haz clic en <strong>&quot;Subir Nueva App&quot;</strong>.
         </p>
         <ul style={{ ...bodyTextStyle, paddingLeft: '1.5rem' }}>
-          <li>Sube un archivo ZIP con el código fuente (Max 50MB).</li>
+          <li>Sube un archivo ZIP con el código fuente de tu proyecto (máx. 50MB).</li>
           <li>
-            La Inteligencia Artificial leerá tu código automáticamente para extraer el nombre, las
-            tecnologías usadas y generar un manual de instalación.
+            Utiliza las herramientas de Inteligencia Artificial integradas:{' '}
+            <strong>Sugerencia de Precio</strong> basada en el mercado, generación automática del{' '}
+            <strong>Manual Markdown</strong> y <strong>Auditoría Grado A</strong> para respaldar la
+            calidad técnica de tu código.
           </li>
           <li>
-            Podrás revisar la sugerencia de precio que te da la IA en base al mercado, ajustarlo si
-            deseas, y finalmente publicar la app.
+            Revisa la información generada, ajusta el precio o la descripción si lo deseas y publica
+            tu aplicación en el Marketplace.
           </li>
         </ul>
       </div>

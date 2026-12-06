@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faSearch,
@@ -7,10 +7,18 @@ import {
   faMicrochip,
   faChartLine,
 } from '@fortawesome/free-solid-svg-icons';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import './Home.css';
 
 const Home: React.FC = () => {
+  const [searchTerm, setSearchTerm] = useState('');
+  const navigate = useNavigate();
+
+  const handleSearch = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const trimmed = searchTerm.trim();
+    navigate(trimmed ? `/marketplace?q=${encodeURIComponent(trimmed)}` : '/marketplace');
+  };
   return (
     <div className="home-container">
       <section className="hero">
@@ -33,15 +41,19 @@ const Home: React.FC = () => {
             Discover robust, AI-vetted software optimized for your business needs.
           </p>
 
-          <div className="search-bar glass">
+          <form className="search-bar glass" onSubmit={handleSearch}>
             <FontAwesomeIcon icon={faSearch} className="search-icon" style={{ fontSize: '24px' }} />
             <input
               type="text"
               placeholder="Describe what you need in plain English... e.g., 'I need a system to manage my pharmacy'"
               className="search-input"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
             />
-            <button className="btn btn-primary search-btn">Discover</button>
-          </div>
+            <button type="submit" className="btn btn-primary search-btn">
+              Discover
+            </button>
+          </form>
 
           <div className="hero-stats">
             <div className="stat">
@@ -118,7 +130,7 @@ const Home: React.FC = () => {
               <Link to="/register" className="btn btn-primary">
                 Start Selling Today
               </Link>
-              <Link to="/login" className="btn btn-outline">
+              <Link to="/marketplace" className="btn btn-outline">
                 Explore Marketplace
               </Link>
             </div>

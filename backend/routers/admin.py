@@ -1,12 +1,62 @@
+from datetime import timedelta
+from typing import List, Optional, Tuple
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from database import get_db
 import models
+from routers.notificaciones import enviar_notificacion
+import schemas
 from services.security_service import require_admin
 
 router = APIRouter(prefix="/api/admin", tags=["Administración"])
+
+VALID_REPORT_STATES = {"PENDIENTE", "REVISADO", "RESUELTO", "DESCARTADO"}
+ACTIVITY_WINDOW_DAYS = 30
+AUDIT_LOG_LIMIT = 50
+
+
+def _record_admin_audit(
+    db: Session,
+    admin_id: int,
+    entidad: str,
+    entidad_id: int,
+    accion: str,
+    motivo: Optional[str] = None,
+) -> models.AuditoriaAdmin:
+    registro = models.AuditoriaAdmin(
+        admin_id=admin_id,
+        entidad=entidad,
+        entidad_id=entidad_id,
+        accion=accion,
+        motivo=motivo,
+    )
+    db.add(registro)
+    return registro
+
+
+def _build_estado_notification(
+    app_titulo: str,
+    nuevo_estado: str,
+    motivo: Optional[str],
+) -> Tuple[str, str]:
+    motivo_suffix = f" Motivo: {motivo}" if motivo else ""
+    if nuevo_estado == models.EstadoApp.ACTIVA.value:
+        return (
+            "Aplicación aprobada",
+            f"Tu aplicación '{app_titulo}' ha sido aprobada y ya está publicada en el marketplace.{motivo_suffix}",
+        )
+    if nuevo_estado == models.EstadoApp.INACTIVA.value:
+        return (
+            "Aplicación suspendida",
+            f"Tu aplicación '{app_titulo}' fue marcada como inactiva por un administrador.{motivo_suffix}",
+        )
+    return (
+        "Aplicación en revisión",
+        f"Tu aplicación '{app_titulo}' fue enviada a revisión por un administrador.{motivo_suffix}",
+    )
 
 
 def _serialize_admin_user(usuario: models.Usuario) -> dict:
@@ -40,6 +90,19 @@ def _serialize_admin_report(reporte: models.Reporte) -> dict:
     }
 
 
+def _serialize_admin_audit(registro: models.AuditoriaAdmin) -> dict:
+    return {
+        "id": registro.id,
+        "admin_id": registro.admin_id,
+        "admin_nombre": registro.admin.nombre if registro.admin else "Administrador",
+        "entidad": registro.entidad,
+        "entidad_id": registro.entidad_id,
+        "accion": registro.accion,
+        "motivo": registro.motivo,
+        "fecha": registro.fecha,
+    }
+
+
 @router.get("/stats")
 def get_dashboard_stats(
     db: Session = Depends(get_db),
@@ -52,6 +115,18 @@ def get_dashboard_stats(
     total_compradores = db.query(models.Usuario).filter(
         models.Usuario.rol == models.RolUsuario.COMPRADOR.value
     ).count()
+
+    limite_actividad = models.utc_now() - timedelta(days=ACTIVITY_WINDOW_DAYS)
+    usuarios_activos = (
+        db.query(models.Usuario)
+        .filter(models.Usuario.fecha_ultima_actividad >= limite_actividad)
+        .count()
+    )
+    tasa_actividad = (
+        round((usuarios_activos / total_usuarios) * 100, 1)
+        if total_usuarios > 0
+        else 0.0
+    )
 
     total_apps = db.query(models.Aplicacion).count()
     apps_activas = db.query(models.Aplicacion).filter(
@@ -80,6 +155,7 @@ def get_dashboard_stats(
             "en_revision": apps_revision,
         },
         "ingresos_totales": ingresos_totales,
+        "tasa_actividad": tasa_actividad,
     }
 
 
@@ -100,17 +176,57 @@ def get_all_users(
     return [_serialize_admin_user(usuario) for usuario in usuarios]
 
 
+@router.put("/apps/{app_id}/estado")
+async def update_app_estado(
+    app_id: int,
+    payload: schemas.AplicacionEstadoUpdate,
+    db: Session = Depends(get_db),
+    current_admin: models.Usuario = Depends(require_admin),
+):
+    app = db.query(models.Aplicacion).filter(models.Aplicacion.id == app_id).first()
+    if not app:
+        raise HTTPException(status_code=404, detail="App no encontrada")
+
+    app.estado = payload.estado
+    _record_admin_audit(
+        db,
+        admin_id=current_admin.id,
+        entidad="aplicacion",
+        entidad_id=app.id,
+        accion=f"CAMBIO_ESTADO_{payload.estado}",
+        motivo=payload.motivo,
+    )
+    db.commit()
+    db.refresh(app)
+
+    titulo_notif, mensaje_notif = _build_estado_notification(
+        app.titulo,
+        payload.estado,
+        payload.motivo,
+    )
+    await enviar_notificacion(db, app.vendedor_id, titulo_notif, mensaje_notif)
+    return {"message": "Estado de aplicación actualizado", "estado": app.estado}
+
+
 @router.put("/apps/{app_id}/sello")
 def toggle_sello_calidad(
     app_id: int,
     db: Session = Depends(get_db),
-    _: models.Usuario = Depends(require_admin),
+    current_admin: models.Usuario = Depends(require_admin),
 ):
     app = db.query(models.Aplicacion).filter(models.Aplicacion.id == app_id).first()
     if not app:
         raise HTTPException(status_code=404, detail="App no encontrada")
 
     app.sello_calidad = not bool(app.sello_calidad)
+    accion = "OTORGAR_SELLO" if app.sello_calidad else "REVOCAR_SELLO"
+    _record_admin_audit(
+        db,
+        admin_id=current_admin.id,
+        entidad="aplicacion",
+        entidad_id=app.id,
+        accion=accion,
+    )
     db.commit()
     db.refresh(app)
     return {"message": "Sello de calidad actualizado", "sello_calidad": app.sello_calidad}
@@ -130,12 +246,36 @@ def update_report_status(
     reporte_id: int,
     estado: str,
     db: Session = Depends(get_db),
-    _: models.Usuario = Depends(require_admin),
+    current_admin: models.Usuario = Depends(require_admin),
 ):
+    if estado not in VALID_REPORT_STATES:
+        raise HTTPException(status_code=400, detail="Estado de reporte no válido")
+
     reporte = db.query(models.Reporte).filter(models.Reporte.id == reporte_id).first()
     if not reporte:
         raise HTTPException(status_code=404, detail="Reporte no encontrado")
 
     reporte.estado = estado
+    _record_admin_audit(
+        db,
+        admin_id=current_admin.id,
+        entidad="reporte",
+        entidad_id=reporte.id,
+        accion=f"REPORTE_{estado}",
+    )
     db.commit()
     return {"message": "Estado del reporte actualizado", "estado": estado}
+
+
+@router.get("/auditoria", response_model=List[schemas.AuditoriaAdminResponse])
+def get_admin_audit_logs(
+    db: Session = Depends(get_db),
+    _: models.Usuario = Depends(require_admin),
+):
+    registros = (
+        db.query(models.AuditoriaAdmin)
+        .order_by(models.AuditoriaAdmin.fecha.desc())
+        .limit(AUDIT_LOG_LIMIT)
+        .all()
+    )
+    return [_serialize_admin_audit(registro) for registro in registros]

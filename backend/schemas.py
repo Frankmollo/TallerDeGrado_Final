@@ -35,6 +35,7 @@ class UserResponse(UserBase):
     id: int
     plan_suscripcion: str
     consultas_ia: int
+    mensajes_chat_ia: int = 0
     manuales_generados_mes: int = 0
     sugerencias_precio_diarias: int = 0
     telefono: Optional[str] = None
@@ -115,6 +116,31 @@ class AplicacionUpdate(BaseModel):
     manual_markdown: Optional[str] = None
 
 
+class AplicacionImagenResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    url: str
+    orden: int
+    es_principal: bool
+
+
+class AplicacionEstadoUpdate(BaseModel):
+    estado: Literal["ACTIVA", "INACTIVA", "EN_REVISION"]
+    motivo: Optional[str] = None
+
+
+class AuditoriaAdminResponse(BaseModel):
+    id: int
+    admin_id: int
+    admin_nombre: str
+    entidad: str
+    entidad_id: int
+    accion: str
+    motivo: Optional[str] = None
+    fecha: datetime
+
+
 class AplicacionResponse(AplicacionBase):
     model_config = ConfigDict(from_attributes=True)
 
@@ -125,7 +151,8 @@ class AplicacionResponse(AplicacionBase):
     estado: str
     vendedor_id: int
     categoria_id: int
-    promedio_resenas: float = 5.0
+    promedio_resenas: float = 0.0
+    imagenes: list[AplicacionImagenResponse] = Field(default_factory=list)
 
 
 class ResenaCreate(BaseModel):

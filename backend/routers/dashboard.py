@@ -133,9 +133,18 @@ def ver_mis_ventas(
             ventas_totales = round(ventas_totales + float(transaccion.monto_pagado), 2)
             historial.append(_serialize_sale(transaccion, app.titulo))
 
+    total_visitas = sum(app.visitas or 0 for app in aplicaciones)
+    tasa_conversion = (
+        round((len(historial) / total_visitas) * 100, 1)
+        if total_visitas > 0
+        else 0.0
+    )
+
     return {
         "ventas_totales": ventas_totales,
         "cantidad_ventas": len(historial),
+        "total_visitas": total_visitas,
+        "tasa_conversion": tasa_conversion,
         "historial": sorted(historial, key=lambda item: item["fecha"], reverse=True),
     }
 

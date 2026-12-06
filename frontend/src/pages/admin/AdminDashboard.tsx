@@ -8,6 +8,7 @@ import { API_URL, apiFetch } from '../../config/api';
 
 interface AdminStats {
   ingresos_totales: number;
+  tasa_actividad?: number;
   usuarios: {
     total: number;
     compradores: number;
@@ -101,7 +102,7 @@ const AdminDashboard: React.FC = () => {
     { title: 'Ingresos Totales', value: `Bs. ${(stats.ingresos_totales ?? 0).toFixed(2)}`, icon: faDollarSign, color: '#10B981' },
     { title: 'Total Usuarios', value: stats.usuarios.total, icon: faUsers, color: '#3B82F6' },
     { title: 'Total Aplicaciones', value: stats.apps.total, icon: faBox, color: '#8B5CF6' },
-    { title: 'Tasa de Actividad', value: '85%', icon: faChartPie, color: '#F59E0B' }
+    { title: 'Tasa de Actividad', value: `${(stats.tasa_actividad ?? 0).toFixed(1)}%`, icon: faChartPie, color: '#F59E0B' }
   ];
 
   return (

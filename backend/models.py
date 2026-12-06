@@ -76,6 +76,10 @@ class Usuario(Base):
         ),
         CheckConstraint("consultas_ia >= 0", name="ck_usuarios_consultas_ia_non_negative"),
         CheckConstraint(
+            "mensajes_chat_ia >= 0",
+            name="ck_usuarios_mensajes_chat_ia_non_negative",
+        ),
+        CheckConstraint(
             "sugerencias_precio_diarias >= 0",
             name="ck_usuarios_sugerencias_diarias_non_negative",
         ),
@@ -97,6 +101,7 @@ class Usuario(Base):
         server_default=text("'BASICO'"),
     )
     consultas_ia = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    mensajes_chat_ia = Column(Integer, nullable=False, default=0, server_default=text("0"))
     sugerencias_precio_diarias = Column(Integer, nullable=False, default=0, server_default=text("0"))
     manuales_generados_mes = Column(Integer, nullable=False, default=0, server_default=text("0"))
     fecha_registro = Column(
@@ -158,6 +163,11 @@ class Usuario(Base):
         "Suscripcion",
         back_populates="usuario",
         cascade="all, delete-orphan",
+    )
+    auditorias_admin = relationship(
+        "AuditoriaAdmin",
+        back_populates="admin",
+        foreign_keys="AuditoriaAdmin.admin_id",
     )
 
 
@@ -254,11 +264,17 @@ class Aplicacion(Base):
         back_populates="aplicacion",
         cascade="all, delete-orphan",
     )
+    imagenes = relationship(
+        "AplicacionImagen",
+        back_populates="aplicacion",
+        cascade="all, delete-orphan",
+        order_by="AplicacionImagen.orden",
+    )
 
     @property
     def promedio_resenas(self) -> float:
         if not self.resenas:
-            return 5.0
+            return 0.0
         total_stars = sum(float(resena.estrellas) for resena in self.resenas)
         return round(total_stars / len(self.resenas), 1)
 
@@ -574,3 +590,58 @@ class Suscripcion(Base):
     )
 
     usuario = relationship("Usuario", back_populates="suscripciones")
+
+
+class AplicacionImagen(Base):
+    __tablename__ = "aplicacion_imagenes"
+    __table_args__ = (
+        CheckConstraint("orden >= 0", name="ck_aplicacion_imagenes_orden_non_negative"),
+        Index("ix_aplicacion_imagenes_app_orden", "aplicacion_id", "orden"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    aplicacion_id = Column(
+        Integer,
+        ForeignKey("aplicaciones.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    url = Column(String(500), nullable=False)
+    orden = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    es_principal = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    fecha_creacion = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=func.now(),
+    )
+
+    aplicacion = relationship("Aplicacion", back_populates="imagenes")
+
+
+class AuditoriaAdmin(Base):
+    __tablename__ = "auditoria_admin"
+    __table_args__ = (
+        Index("ix_auditoria_admin_entidad", "entidad", "entidad_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    admin_id = Column(
+        Integer,
+        ForeignKey("usuarios.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    entidad = Column(String(50), nullable=False, index=True)
+    entidad_id = Column(Integer, nullable=False)
+    accion = Column(String(60), nullable=False, index=True)
+    motivo = Column(Text, nullable=True)
+    fecha = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=func.now(),
+        index=True,
+    )
+
+    admin = relationship("Usuario", back_populates="auditorias_admin")

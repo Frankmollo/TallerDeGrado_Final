@@ -22,10 +22,6 @@ import {
   faFileContract
 } from '@fortawesome/free-solid-svg-icons';
 
-type ProfileUser = User & {
-  manuales_generados_mes?: number;
-};
-
 const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
 const BILLING_CYCLE_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -114,13 +110,23 @@ const Profile: React.FC = () => {
 
   if (!user) return <Navigate to="/login" />;
 
-  const profileUser = user as ProfileUser;
-  const generatedManuals = profileUser.manuales_generados_mes ?? 0;
   const isPremium = user.plan_suscripcion === 'PREMIUM';
+  const searchUsed = user.consultas_ia || 0;
+  const searchLimit = isPremium ? 20 : 3;
+  const chatUsed = user.mensajes_chat_ia || 0;
+  const chatLimit = 5;
+  const generatedManuals = user.manuales_generados_mes || 0;
+  const manualsLimit = isPremium ? 10 : 1;
   const avatarSrc = buildAvatarUrl(user.foto_url);
   const initials = extractInitials(user.nombre);
   const planColor = isPremium ? '#f59e0b' : 'var(--primary)';
   const planLabel = isPremium ? 'PREMIUM ' : 'BÁSICO';
+  const roleLabel =
+    user.rol === 'ADMIN'
+      ? 'Administrador'
+      : user.rol === 'VENDEDOR'
+        ? 'Desarrollador / Vendedor'
+        : 'Comprador / Empresa';
 
   const handlePhotoClick = () => fileInputRef.current?.click();
 
@@ -469,7 +475,7 @@ const Profile: React.FC = () => {
                 <input
                   type="text"
                   className="form-control"
-                  value={user.rol === 'VENDEDOR' ? 'Desarrollador / Vendedor' : 'Comprador / Empresa'}
+                  value={roleLabel}
                   disabled
                   style={{ opacity: 0.6, cursor: 'not-allowed', paddingLeft: '44px' }}
                 />
@@ -498,31 +504,45 @@ const Profile: React.FC = () => {
             <div style={{ marginTop: '40px', paddingTop: '30px', borderTop: '1px solid var(--border-color)' }}>
               <h4 style={{ marginBottom: '20px', fontSize: '1.2rem', color: '#fff' }}>Uso y Límites de Inteligencia Artificial</h4>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '20px' }}>
                 <div style={{ background: 'rgba(255,255,255,0.03)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                    <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>Búsquedas con IA</span>
-                    <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>{user.consultas_ia} / {isPremium ? '∞' : '5'}</span>
+                    <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>Búsquedas IA hoy</span>
+                    <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>{searchUsed} / {searchLimit}</span>
                   </div>
                   <div style={{ width: '100%', height: '8px', background: 'var(--surface-color)', borderRadius: '4px', overflow: 'hidden' }}>
                     <div style={{
-                      width: isPremium ? '100%' : `${Math.min(100, (user.consultas_ia / 5) * 100)}%`,
+                      width: `${Math.min(100, (searchUsed / searchLimit) * 100)}%`,
                       height: '100%',
-                      background: isPremium ? 'var(--primary)' : (user.consultas_ia >= 5 ? '#ef4444' : '#3b82f6')
+                      background: searchUsed >= searchLimit ? '#ef4444' : '#3b82f6'
                     }}></div>
                   </div>
                 </div>
 
                 <div style={{ background: 'rgba(255,255,255,0.03)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                    <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>Manuales Generados (Mes)</span>
-                    <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>{generatedManuals} / {isPremium ? '∞' : '2'}</span>
+                    <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>Chat IA hoy</span>
+                    <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>{chatUsed} / {isPremium ? '∞' : chatLimit}</span>
                   </div>
                   <div style={{ width: '100%', height: '8px', background: 'var(--surface-color)', borderRadius: '4px', overflow: 'hidden' }}>
                     <div style={{
-                      width: isPremium ? '100%' : `${Math.min(100, (generatedManuals / 2) * 100)}%`,
+                      width: isPremium ? '100%' : `${Math.min(100, (chatUsed / chatLimit) * 100)}%`,
                       height: '100%',
-                      background: isPremium ? 'var(--primary)' : (generatedManuals >= 2 ? '#ef4444' : '#10b981')
+                      background: isPremium ? 'var(--primary)' : (chatUsed >= chatLimit ? '#ef4444' : '#8b5cf6')
+                    }}></div>
+                  </div>
+                </div>
+
+                <div style={{ background: 'rgba(255,255,255,0.03)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
+                    <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>Manuales IA este mes</span>
+                    <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>{generatedManuals} / {manualsLimit}</span>
+                  </div>
+                  <div style={{ width: '100%', height: '8px', background: 'var(--surface-color)', borderRadius: '4px', overflow: 'hidden' }}>
+                    <div style={{
+                      width: `${Math.min(100, (generatedManuals / manualsLimit) * 100)}%`,
+                      height: '100%',
+                      background: generatedManuals >= manualsLimit ? '#ef4444' : '#10b981'
                     }}></div>
                   </div>
                 </div>
@@ -712,22 +732,22 @@ const Profile: React.FC = () => {
 
               <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '24px', display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
                 <button
+                  type="button"
                   className="btn btn-outline"
                   style={{ borderColor: '#f59e0b', color: '#f59e0b' }}
-                  onClick={() => alert('Esta función redirigiría al portal de facturación de Stripe para actualizar métodos de pago.')}
+                  disabled={managingBilling}
+                  onClick={handleManageBilling}
                 >
-                  Actualizar Método de Pago
+                  {managingBilling ? 'Redirigiendo...' : 'Actualizar Método de Pago'}
                 </button>
                 <button
+                  type="button"
                   className="btn btn-outline"
                   style={{ borderColor: 'rgba(239, 68, 68, 0.4)', color: '#ef4444' }}
-                  onClick={() => {
-                    if (window.confirm('¿Estás seguro de que deseas cancelar tu suscripción Premium? Perderás acceso a los beneficios exclusivos al finalizar tu ciclo de facturación actual.')) {
-                      alert('Suscripción cancelada exitosamente (Simulado).');
-                    }
-                  }}
+                  disabled={managingBilling}
+                  onClick={handleManageBilling}
                 >
-                  Cancelar Suscripción
+                  {managingBilling ? 'Redirigiendo...' : 'Cancelar Suscripción'}
                 </button>
               </div>
             </div>
