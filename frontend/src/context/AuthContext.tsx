@@ -1,16 +1,36 @@
-/* eslint-disable react-refresh/only-export-components */
-import React, { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { API_URL, buildNotificationWsUrl } from '../config/api';
+
+export { API_URL } from '../config/api';
 
 export interface User {
   id: number;
   nombre: string;
   correo: string;
-  rol: 'VENDEDOR' | 'COMPRADOR';
+  rol: 'VENDEDOR' | 'COMPRADOR' | 'ADMIN';
   plan_suscripcion: string;
   consultas_ia: number;
+  manuales_generados_mes?: number;
   telefono?: string;
   descripcion?: string;
   foto_url?: string;
+}
+
+export interface NotificationItem {
+  id: number;
+  titulo: string;
+  mensaje?: string | null;
+  leido: boolean;
+  type?: string;
+  fecha_creacion?: string;
 }
 
 export interface AuthContextType {
@@ -21,7 +41,7 @@ export interface AuthContextType {
   updateProfile: (data: Partial<User>) => Promise<boolean>;
   uploadPhoto: (file: File) => Promise<boolean>;
   updateLocalUser: (data: Partial<User>) => void;
-  notifications: any[];
+  notifications: NotificationItem[];
   unreadCount: number;
   markAsRead: (id: number) => void;
   requestPushPermission: () => Promise<void>;
@@ -29,140 +49,194 @@ export interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-export const API_URL = import.meta.env.VITE_API_URL || '/api';
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const buffer = new ArrayBuffer(rawData.length);
+  const outputArray = new Uint8Array(buffer);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+async function subscribeToPush(userId: number): Promise<void> {
+  try {
+    const registration = await navigator.serviceWorker.ready;
+    const vapidRes = await fetch(`${API_URL}/notificaciones/vapid-public-key`);
+    if (!vapidRes.ok) {
+      return;
+    }
+    const { public_key } = await vapidRes.json();
+    if (!public_key) {
+      return;
+    }
+
+    let subscription = await registration.pushManager.getSubscription();
+    if (!subscription) {
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(public_key),
+      });
+    }
+
+    const keys = subscription.toJSON().keys;
+    await fetch(`${API_URL}/notificaciones/subscribe`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        usuario_id: userId,
+        endpoint: subscription.endpoint,
+        keys: {
+          p256dh: keys?.p256dh,
+          auth: keys?.auth,
+        },
+      }),
+    });
+  } catch (e) {
+    console.error('Error suscribiendo a push', e);
+  }
+}
 
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(() => {
     try {
       const saved = localStorage.getItem('nexus_user');
-      return saved ? JSON.parse(saved) : null;
-    } catch { return null; }
+      return saved ? (JSON.parse(saved) as User) : null;
+    } catch {
+      return null;
+    }
   });
 
-  const [notifications, setNotifications] = useState<any[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const wsRef = useRef<WebSocket | null>(null);
+  const pingIntervalRef = useRef<number | null>(null);
+
+  const cleanupNotificationResources = useCallback(() => {
+    if (pingIntervalRef.current !== null) {
+      window.clearInterval(pingIntervalRef.current);
+      pingIntervalRef.current = null;
+    }
+    if (wsRef.current) {
+      wsRef.current.onmessage = null;
+      wsRef.current.close();
+      wsRef.current = null;
+    }
+  }, []);
 
   useEffect(() => {
     if (user) {
       localStorage.setItem('nexus_user', JSON.stringify(user));
-      initNotifications(user.id);
     } else {
       localStorage.removeItem('nexus_user');
-      setNotifications([]);
-      setUnreadCount(0);
     }
   }, [user]);
 
-  // Función auxiliar para convertir VAPID a Uint8Array
-  const urlBase64ToUint8Array = (base64String: string) => {
-    const padding = '='.repeat((4 - base64String.length % 4) % 4);
-    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
-    const rawData = window.atob(base64);
-    const outputArray = new Uint8Array(rawData.length);
-    for (let i = 0; i < rawData.length; ++i) {
-      outputArray[i] = rawData.charCodeAt(i);
+  useEffect(() => {
+    const userId = user?.id;
+    if (!userId) {
+      cleanupNotificationResources();
+      return;
     }
-    return outputArray;
-  };
 
-  const initNotifications = async (userId: number) => {
-    try {
-      // 1. Obtener historial de notificaciones
-      const res = await fetch(`${API_URL}/notificaciones/${userId}`, {
-        headers: { 'Authorization': `Bearer ${user?.id || userId}` } // Usamos ID como auth simulación
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setNotifications(data);
-        setUnreadCount(data.filter((n: any) => !n.leido).length);
-      }
+    let cancelled = false;
 
-      // 2. Conectar WebSocket
-      const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${wsProto}//${window.location.host}/api/notificaciones/ws/${userId}`;
-      const ws = new WebSocket(wsUrl);
-      ws.onmessage = (event) => {
-        if (event.data === "pong") return;
-        try {
-          const notif = JSON.parse(event.data);
-          if (notif.type === 'NEW_NOTIFICATION') {
-            setNotifications(prev => [notif, ...prev]);
-            setUnreadCount(prev => prev + 1);
-            // Sonido opcional
-            try { new Audio('/notification.mp3').play().catch(() => {}); } catch {}
-          }
-        } catch {}
-      };
-      // Keep alive
-      setInterval(() => { if(ws.readyState === 1) ws.send('ping'); }, 30000);
-
-      // 3. Registrar Service Worker y Web Push
-      if ('serviceWorker' in navigator && 'PushManager' in window) {
-        await navigator.serviceWorker.register('/sw.js');
-        // No pedimos permiso automáticamente para evitar que el navegador lo bloquee.
-        // Lo haremos manualmente a través de requestPushPermission.
-        if (Notification.permission === 'granted') {
-           await subscribeToPush(userId);
-        }
-      }
-    } catch (e) {
-      console.error("Error inicializando notificaciones", e);
-    }
-  };
-
-  const subscribeToPush = async (userId: number) => {
-    try {
-      const registration = await navigator.serviceWorker.ready;
-      const vapidRes = await fetch(`${API_URL}/notificaciones/vapid-public-key`);
-      const { public_key } = await vapidRes.json();
-      
-      let subscription = await registration.pushManager.getSubscription();
-      if (!subscription) {
-        subscription = await registration.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(public_key)
+    const initNotifications = async () => {
+      try {
+        const res = await fetch(`${API_URL}/notificaciones/${userId}`, {
+          headers: { Authorization: `Bearer ${userId}` },
         });
-      }
-      
-      // Enviar suscripción al backend
-      await fetch(`${API_URL}/notificaciones/subscribe`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          usuario_id: userId,
-          endpoint: subscription.endpoint,
-          keys: {
-            p256dh: subscription.toJSON().keys?.p256dh,
-            auth: subscription.toJSON().keys?.auth
+        if (!cancelled && res.ok) {
+          const data: NotificationItem[] = await res.json();
+          setNotifications(data);
+          setUnreadCount(data.filter((n) => !n.leido).length);
+        }
+
+        if (cancelled) {
+          return;
+        }
+
+        cleanupNotificationResources();
+        const ws = new WebSocket(buildNotificationWsUrl(userId));
+        wsRef.current = ws;
+
+        ws.onmessage = (event) => {
+          if (event.data === 'pong') {
+            return;
           }
-        })
-      });
-    } catch (e) {
-      console.error("Error suscribiendo a push", e);
-    }
-  };
+          try {
+            const notif = JSON.parse(event.data) as NotificationItem;
+            if (notif.type === 'NEW_NOTIFICATION') {
+              setNotifications((prev) => [{ ...notif, leido: notif.leido ?? false }, ...prev]);
+              setUnreadCount((prev) => prev + 1);
+              try {
+                new Audio('/notification.mp3').play().catch(() => {});
+              } catch {
+                void 0;
+              }
+            }
+          } catch {
+            void 0;
+          }
+        };
+
+        pingIntervalRef.current = window.setInterval(() => {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send('ping');
+          }
+        }, 30000);
+
+        if ('serviceWorker' in navigator && 'PushManager' in window) {
+          await navigator.serviceWorker.register('/sw.js');
+          if (!cancelled && 'Notification' in window && Notification.permission === 'granted') {
+            await subscribeToPush(userId);
+          }
+        }
+      } catch (e) {
+        console.error('Error inicializando notificaciones', e);
+      }
+    };
+
+    void initNotifications();
+
+    return () => {
+      cancelled = true;
+      cleanupNotificationResources();
+    };
+  }, [user?.id, cleanupNotificationResources]);
 
   const requestPushPermission = async () => {
-    if (!user) return;
-    if ('Notification' in window) {
-      const permission = await Notification.requestPermission();
-      if (permission === 'granted') {
-        await subscribeToPush(user.id);
-        alert('Notificaciones activadas exitosamente.');
-      } else {
-        alert('Permiso denegado para notificaciones.');
-      }
+    if (!user || !('Notification' in window)) {
+      return;
+    }
+    const permission = await Notification.requestPermission();
+    if (permission === 'granted') {
+      await subscribeToPush(user.id);
+      alert('Notificaciones activadas exitosamente.');
+    } else {
+      alert('Permiso denegado para notificaciones.');
     }
   };
 
-  const markAsRead = async (id: number) => {
-    if (!user) return;
-    setNotifications(prev => prev.map(n => n.id === id ? { ...n, leido: true } : n));
-    setUnreadCount(prev => Math.max(0, prev - 1));
-    fetch(`${API_URL}/notificaciones/${id}/leer?usuario_id=${user.id}`, { method: 'POST' }).catch(() => {});
+  const markAsRead = (id: number) => {
+    if (!user) {
+      return;
+    }
+    const target = notifications.find((n) => n.id === id);
+    if (!target || target.leido) {
+      return;
+    }
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === id ? { ...n, leido: true } : n))
+    );
+    setUnreadCount((prev) => Math.max(0, prev - 1));
+    fetch(`${API_URL}/notificaciones/${id}/leer?usuario_id=${user.id}`, {
+      method: 'POST',
+    }).catch(() => {});
   };
 
-  // CU2 – Inicio de sesión
   const login = async (correo: string, pass: string): Promise<User | null> => {
     try {
       const res = await fetch(`${API_URL}/auth/login`, {
@@ -170,17 +244,23 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ correo, password: pass }),
       });
-      if (res.ok) { 
-        const userData = await res.json();
-        setUser(userData); 
-        return userData; 
+      if (res.ok) {
+        const userData: User = await res.json();
+        setUser(userData);
+        return userData;
       }
       return null;
-    } catch { return null; }
+    } catch {
+      return null;
+    }
   };
 
-  // CU1 – Registro
-  const register = async (nombre: string, correo: string, pass: string, rol: string): Promise<User | null> => {
+  const register = async (
+    nombre: string,
+    correo: string,
+    pass: string,
+    rol: string
+  ): Promise<User | null> => {
     try {
       const res = await fetch(`${API_URL}/auth/register`, {
         method: 'POST',
@@ -191,31 +271,42 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         return await login(correo, pass);
       }
       return null;
-    } catch { return null; }
+    } catch {
+      return null;
+    }
   };
 
-  // CU3 – Cierre de sesión
   const logout = () => {
+    cleanupNotificationResources();
+    setNotifications([]);
+    setUnreadCount(0);
     setUser(null);
   };
 
-  // CU5 – Actualizar datos de perfil
   const updateProfile = async (data: Partial<User>): Promise<boolean> => {
-    if (!user) return false;
+    if (!user) {
+      return false;
+    }
     try {
       const res = await fetch(`${API_URL}/auth/profile/${user.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data),
       });
-      if (res.ok) { setUser(await res.json()); return true; }
+      if (res.ok) {
+        setUser(await res.json());
+        return true;
+      }
       return false;
-    } catch { return false; }
+    } catch {
+      return false;
+    }
   };
 
-  // CU5 – Subir foto de perfil
   const uploadPhoto = async (file: File): Promise<boolean> => {
-    if (!user) return false;
+    if (!user) {
+      return false;
+    }
     try {
       const form = new FormData();
       form.append('foto', file);
@@ -223,17 +314,39 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         method: 'POST',
         body: form,
       });
-      if (res.ok) { setUser(await res.json()); return true; }
+      if (res.ok) {
+        setUser(await res.json());
+        return true;
+      }
       return false;
-    } catch { return false; }
+    } catch {
+      return false;
+    }
   };
 
   const updateLocalUser = (data: Partial<User>) => {
-    if (user) setUser({ ...user, ...data });
+    setUser((prev) => (prev ? { ...prev, ...data } : prev));
   };
 
+  const activeNotifications = user ? notifications : [];
+  const activeUnreadCount = user ? unreadCount : 0;
+
   return (
-    <AuthContext.Provider value={{ user, login, register, logout, updateProfile, uploadPhoto, updateLocalUser, notifications, unreadCount, markAsRead, requestPushPermission }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        login,
+        register,
+        logout,
+        updateProfile,
+        uploadPhoto,
+        updateLocalUser,
+        notifications: activeNotifications,
+        unreadCount: activeUnreadCount,
+        markAsRead,
+        requestPushPermission,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );
@@ -241,6 +354,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
 export const useAuth = () => {
   const context = useContext(AuthContext);
-  if (!context) throw new Error('useAuth must be used within an AuthProvider');
+  if (!context) {
+    throw new Error('useAuth must be used within an AuthProvider');
+  }
   return context;
 };

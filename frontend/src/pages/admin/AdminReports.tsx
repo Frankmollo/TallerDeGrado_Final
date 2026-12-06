@@ -1,36 +1,66 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faExclamationTriangle, faCheck, faTrash } from '@fortawesome/free-solid-svg-icons';
 import { useAuth } from '../../context/AuthContext';
+import { API_URL } from '../../config/api';
 
-const API_URL = '/api';
+interface AdminReportItem {
+  id: number;
+  estado: string;
+  fecha_creacion: string | null;
+  motivo: string;
+  descripcion: string | null;
+  usuario_nombre: string | null;
+  app_titulo: string | null;
+}
+
+const formatDate = (value?: string | null): string => {
+  if (!value) return 'Sin fecha';
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? 'Sin fecha' : parsed.toLocaleDateString();
+};
 
 const AdminReports: React.FC = () => {
   const { user } = useAuth();
-  const [reports, setReports] = useState<any[]>([]);
+  const [reports, setReports] = useState<AdminReportItem[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const fetchReports = () => {
-    setLoading(true);
-    fetch(`${API_URL}/admin/reportes?admin_id=${user?.id}`)
-      .then(res => res.json())
-      .then(data => setReports(Array.isArray(data) ? data : []))
-      .catch(console.error)
-      .finally(() => setLoading(false));
-  };
+  const fetchReports = useCallback(() => {
+    if (!user) {
+      setLoading(false);
+      return;
+    }
 
-  useEffect(() => {
-    if (user) fetchReports();
+    setLoading(true);
+    fetch(`${API_URL}/admin/reportes?admin_id=${user.id}`)
+      .then(async res => {
+        if (!res.ok) return [];
+        const data = await res.json();
+        return Array.isArray(data) ? (data as AdminReportItem[]) : [];
+      })
+      .then(setReports)
+      .catch(err => {
+        console.error(err);
+        setReports([]);
+      })
+      .finally(() => setLoading(false));
   }, [user]);
 
+  useEffect(() => {
+    fetchReports();
+  }, [fetchReports]);
+
   const handleResolve = async (reportId: number, estado: string) => {
+    if (!user) return;
     try {
-      const res = await fetch(`${API_URL}/admin/reportes/${reportId}/estado?estado=${estado}&admin_id=${user?.id}`, { method: 'PUT' });
+      const res = await fetch(`${API_URL}/admin/reportes/${reportId}/estado?estado=${estado}&admin_id=${user.id}`, {
+        method: 'PUT'
+      });
       if (res.ok) {
         fetchReports();
       }
-    } catch (e) {
-      console.error(e);
+    } catch (err) {
+      console.error(err);
     }
   };
 
@@ -52,47 +82,62 @@ const AdminReports: React.FC = () => {
           </div>
         ) : (
           reports.map(report => (
-            <div key={report.id} style={{ background: '#111827', border: '1px solid rgba(255,255,255,0.05)', borderRadius: '16px', padding: '24px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '24px' }}>
+            <div
+              key={report.id}
+              style={{
+                background: '#111827',
+                border: '1px solid rgba(255,255,255,0.05)',
+                borderRadius: '16px',
+                padding: '24px',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'flex-start',
+                gap: '24px'
+              }}
+            >
               <div style={{ flex: 1 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '12px' }}>
-                  <span style={{ 
-                    padding: '4px 12px', borderRadius: '20px', fontSize: '0.75rem', fontWeight: 600,
+                  <span style={{
+                    padding: '4px 12px',
+                    borderRadius: '20px',
+                    fontSize: '0.75rem',
+                    fontWeight: 600,
                     background: report.estado === 'PENDIENTE' ? 'rgba(245,158,11,0.1)' : 'rgba(16,185,129,0.1)',
                     color: report.estado === 'PENDIENTE' ? '#F59E0B' : '#10B981'
                   }}>
                     {report.estado}
                   </span>
                   <span style={{ color: '#64748B', fontSize: '0.85rem' }}>
-                    {new Date(report.fecha_creacion).toLocaleDateString()}
+                    {formatDate(report.fecha_creacion)}
                   </span>
                 </div>
-                
+
                 <h3 style={{ margin: '0 0 8px 0', color: 'white', fontSize: '1.25rem' }}>
                   <FontAwesomeIcon icon={faExclamationTriangle} style={{ color: '#EF4444', marginRight: '8px' }} />
                   {report.motivo}
                 </h3>
-                
-                <p style={{ color: '#94A3B8', margin: '0 0 16px 0', lineHeight: 1.6 }}>{report.descripcion}</p>
-                
+
+                <p style={{ color: '#94A3B8', margin: '0 0 16px 0', lineHeight: 1.6 }}>{report.descripcion || 'Sin descripción'}</p>
+
                 <div style={{ display: 'flex', gap: '24px', fontSize: '0.85rem', color: '#64748B' }}>
-                  <span><strong>Reportado por:</strong> {report.usuario_nombre}</span>
-                  <span><strong>Aplicación:</strong> {report.app_titulo}</span>
+                  <span><strong>Reportado por:</strong> {report.usuario_nombre || 'Desconocido'}</span>
+                  <span><strong>Aplicación:</strong> {report.app_titulo || 'Sin título'}</span>
                 </div>
               </div>
 
               {report.estado === 'PENDIENTE' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', minWidth: '160px' }}>
-                  <button 
+                  <button
                     onClick={() => handleResolve(report.id, 'RESUELTO')}
                     style={{ background: '#10B981', color: 'white', border: 'none', padding: '10px', borderRadius: '8px', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
                   >
                     <FontAwesomeIcon icon={faCheck} /> Marcar Resuelto
                   </button>
-                  <button 
+                  <button
                     onClick={() => handleResolve(report.id, 'DESCARTADO')}
                     style={{ background: 'transparent', color: '#94A3B8', border: '1px solid rgba(255,255,255,0.1)', padding: '10px', borderRadius: '8px', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
-                    onMouseEnter={e => e.currentTarget.style.color = 'white'}
-                    onMouseLeave={e => e.currentTarget.style.color = '#94A3B8'}
+                    onMouseEnter={e => { e.currentTarget.style.color = 'white'; }}
+                    onMouseLeave={e => { e.currentTarget.style.color = '#94A3B8'; }}
                   >
                     <FontAwesomeIcon icon={faTrash} /> Descartar
                   </button>

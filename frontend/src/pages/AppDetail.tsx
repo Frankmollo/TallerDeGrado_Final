@@ -1,24 +1,41 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { 
-  faArrowLeft, faMicrochip, faCheckCircle, faShoppingCart, faCalendarAlt,
-  faBookOpen, faCodeBranch, faSpinner, faBoxOpen, faUser,
-  faChevronLeft, faChevronRight, faLock, faSignInAlt, faStar, faComment, faTimes, faShieldHalved, faExclamationTriangle, faFlag, faStarHalfAlt
+import {
+  faArrowLeft,
+  faMicrochip,
+  faCheckCircle,
+  faShoppingCart,
+  faCalendarAlt,
+  faBookOpen,
+  faCodeBranch,
+  faSpinner,
+  faBoxOpen,
+  faUser,
+  faChevronLeft,
+  faChevronRight,
+  faLock,
+  faSignInAlt,
+  faStar,
+  faComment,
+  faTimes,
+  faShieldHalved,
+  faExclamationTriangle,
+  faFlag,
+  faStarHalfAlt
 } from '@fortawesome/free-solid-svg-icons';
 import { useAuth } from '../context/AuthContext';
+import { API_URL, resolveMediaUrl } from '../config/api';
 import AIChatbot from '../components/AIChatbot';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-
-const API_URL = '/api';
 
 interface AppDetalle {
   id: number;
   titulo: string;
   descripcion: string;
   precio_venta: number;
-  tecnologia: string;
+  tecnologia: string | null;
   url_manual: string | null;
   imagenes_urls: string | null;
   fecha_publicacion: string;
@@ -33,116 +50,174 @@ interface Vendedor {
   descripcion: string | null;
 }
 
+interface ReviewItem {
+  id: number;
+  estrellas: number;
+  comentario: string;
+  fecha: string;
+}
+
+const parseGalleryImages = (imagenesUrls: string | null, fallbackUrl: string | null): string[] => {
+  if (imagenesUrls) {
+    return imagenesUrls
+      .split(',')
+      .map(item => resolveMediaUrl(item.trim()))
+      .filter(Boolean);
+  }
+  if (fallbackUrl) {
+    const resolved = resolveMediaUrl(fallbackUrl);
+    return resolved ? [resolved] : [];
+  }
+  return [];
+};
+
+const parseTechnologies = (tecnologia?: string | null): string[] =>
+  (tecnologia || '')
+    .split(',')
+    .map(item => item.trim())
+    .filter(Boolean);
+
+const trackBuyerAction = (userId: number, appId: number, actionType: string): void => {
+  fetch(`${API_URL}/ai/track`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ usuario_id: userId, app_id: appId, tipo_accion: actionType })
+  }).catch(() => {});
+};
+
 const AppDetail: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const { user } = useAuth();
   const navigate = useNavigate();
-  
+
   const [app, setApp] = useState<AppDetalle | null>(null);
   const [vendedor, setVendedor] = useState<Vendedor | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  
-  // Reseñas
-  const [reviews, setReviews] = useState<any[]>([]);
+
+  const [reviews, setReviews] = useState<ReviewItem[]>([]);
   const [loadingPurchase, setLoadingPurchase] = useState(false);
-  
-  // Galería
+
   const [activeImage, setActiveImage] = useState(0);
   const [imagesList, setImagesList] = useState<string[]>([]);
-  
-  // Modal de Lector de Documento
+
   const [showDocModal, setShowDocModal] = useState(false);
 
-  // CU25: Reportar App
   const [showReportModal, setShowReportModal] = useState(false);
   const [reportMotivo, setReportMotivo] = useState('Contenido inapropiado');
   const [reportDescripcion, setReportDescripcion] = useState('');
   const [reporting, setReporting] = useState(false);
 
   useEffect(() => {
+    let isCancelled = false;
+
+    setLoading(true);
+    setError('');
+    setActiveImage(0);
+    setImagesList([]);
+    setApp(null);
+    setVendedor(null);
+    setReviews([]);
+
     const fetchData = async () => {
       try {
         const url = user ? `${API_URL}/apps/${id}?usuario_id=${user.id}` : `${API_URL}/apps/${id}`;
         const resApp = await fetch(url);
         if (!resApp.ok) throw new Error('Aplicación no encontrada');
-        const dataApp = await resApp.json();
-        setApp(dataApp);
-        
-        // Procesar imágenes
-        let imgs: string[] = [];
-        if (dataApp.imagenes_urls) {
-          imgs = dataApp.imagenes_urls.split(',').filter((i: string) => i.trim() !== '');
-        } else if (dataApp.url_manual) {
-          imgs = [dataApp.url_manual];
-        }
-        setImagesList(imgs);
 
-        // Cargar datos del vendedor
-        const resVend = await fetch(`${API_URL}/auth/profile/${dataApp.vendedor_id}`);
-        if (resVend.ok) {
+        const dataApp: AppDetalle = await resApp.json();
+        if (isCancelled) return;
+
+        setApp(dataApp);
+        setImagesList(parseGalleryImages(dataApp.imagenes_urls, dataApp.url_manual));
+
+        const [resVend, resReviews] = await Promise.all([
+          fetch(`${API_URL}/auth/profile/${dataApp.vendedor_id}`),
+          fetch(`${API_URL}/reviews/${dataApp.id}`)
+        ]);
+
+        if (!isCancelled && resVend.ok) {
           setVendedor(await resVend.json());
         }
 
-        // Cargar reseñas
-        const resReviews = await fetch(`${API_URL}/reviews/${dataApp.id}`);
-        if (resReviews.ok) {
-          setReviews(await resReviews.json());
+        if (!isCancelled && resReviews.ok) {
+          const reviewsData = await resReviews.json();
+          setReviews(Array.isArray(reviewsData) ? reviewsData : []);
         }
-      } catch (e: any) {
-        setError(e.message);
+      } catch (err: unknown) {
+        if (!isCancelled) {
+          setError(err instanceof Error ? err.message : 'Error al cargar la aplicación');
+        }
       } finally {
-        setLoading(false);
+        if (!isCancelled) {
+          setLoading(false);
+        }
       }
     };
+
     fetchData();
 
-    // CU16: Registrar visita (2 pts) si el usuario está logueado y es COMPRADOR
     if (user && user.rol === 'COMPRADOR' && id) {
-      fetch(`${API_URL}/ai/track`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ usuario_id: user.id, app_id: parseInt(id), tipo_accion: 'visita' })
-      }).catch(() => {}); // silencioso, no afecta la UX
+      const numericId = parseInt(id, 10);
+      if (!Number.isNaN(numericId)) {
+        trackBuyerAction(user.id, numericId, 'visita');
+      }
     }
+
+    return () => {
+      isCancelled = true;
+    };
   }, [id]);
 
-  if (loading) return (
-    <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', flex: 1, height: '60vh' }}>
-      <FontAwesomeIcon icon={faSpinner} spin style={{ fontSize: '40px', color: 'var(--primary)' }} />
-    </div>
-  );
+  if (loading) {
+    return (
+      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', flex: 1, height: '60vh' }}>
+        <FontAwesomeIcon icon={faSpinner} spin style={{ fontSize: '40px', color: 'var(--primary)' }} />
+      </div>
+    );
+  }
 
-  if (error || !app) return (
-    <div className="container" style={{ padding: '40px 24px', flex: 1, textAlign: 'center' }}>
-      <FontAwesomeIcon icon={faBoxOpen} style={{ fontSize: '64px', color: 'var(--border-color)', marginBottom: '24px' }} />
-      <h2>Aplicación no encontrada</h2>
-      <p style={{ color: 'var(--text-secondary)', marginBottom: '24px' }}>La aplicación que buscas no existe o fue eliminada.</p>
-      <Link to="/marketplace" className="btn btn-primary">Volver al Marketplace</Link>
-    </div>
-  );
+  if (error || !app) {
+    return (
+      <div className="container" style={{ padding: '40px 24px', flex: 1, textAlign: 'center' }}>
+        <FontAwesomeIcon icon={faBoxOpen} style={{ fontSize: '64px', color: 'var(--border-color)', marginBottom: '24px' }} />
+        <h2>Aplicación no encontrada</h2>
+        <p style={{ color: 'var(--text-secondary)', marginBottom: '24px' }}>La aplicación que buscas no existe o fue eliminada.</p>
+        <Link to="/marketplace" className="btn btn-primary">Volver al Marketplace</Link>
+      </div>
+    );
+  }
+
+  const technologies = parseTechnologies(app.tecnologia);
 
   const handleNextImage = () => {
     if (imagesList.length > 0) {
-      setActiveImage((prev) => (prev + 1) % imagesList.length);
+      setActiveImage(prev => (prev + 1) % imagesList.length);
     }
   };
 
   const handlePrevImage = () => {
     if (imagesList.length > 0) {
-      setActiveImage((prev) => (prev - 1 + imagesList.length) % imagesList.length);
+      setActiveImage(prev => (prev - 1 + imagesList.length) % imagesList.length);
+    }
+  };
+
+  const handleOpenDocumentation = () => {
+    setShowDocModal(true);
+    if (user && user.rol === 'COMPRADOR') {
+      trackBuyerAction(user.id, app.id, 'ver_doc');
     }
   };
 
   const handlePurchaseClick = async () => {
     if (!user) {
-      const confirmAuth = window.confirm("Debes iniciar sesión o registrarte para adquirir el código fuente. ¿Ir al inicio de sesión?");
+      const confirmAuth = window.confirm('Debes iniciar sesión o registrarte para adquirir el código fuente. ¿Ir al inicio de sesión?');
       if (confirmAuth) {
         navigate('/login');
       }
       return;
-    } 
-    
+    }
+
     setLoadingPurchase(true);
     try {
       const res = await fetch(`${API_URL}/stripe/create-checkout-session?app_id=${app.id}&comprador_id=${user.id}`, {
@@ -152,10 +227,10 @@ const AppDetail: React.FC = () => {
       if (res.ok && data.checkout_url) {
         window.location.href = data.checkout_url;
       } else {
-        alert(data.detail || "Error al iniciar pago.");
+        alert(data.detail || 'Error al iniciar pago.');
       }
-    } catch (error) {
-      alert("Error de conexión al procesar el pago.");
+    } catch {
+      alert('Error de conexión al procesar el pago.');
     } finally {
       setLoadingPurchase(false);
     }
@@ -179,10 +254,10 @@ const AppDetail: React.FC = () => {
         setShowReportModal(false);
         setReportDescripcion('');
       } else {
-        const d = await res.json();
-        alert(d.detail || 'Error al enviar reporte');
+        const data = await res.json();
+        alert(data.detail || 'Error al enviar reporte');
       }
-    } catch (e) {
+    } catch {
       alert('Error de conexión.');
     } finally {
       setReporting(false);
@@ -191,116 +266,212 @@ const AppDetail: React.FC = () => {
 
   return (
     <div className="container" style={{ padding: '40px 24px', flex: 1, maxWidth: '1200px', margin: '0 auto' }}>
-      <Link to="/marketplace" style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', color: 'var(--text-secondary)', marginBottom: '32px', textDecoration: 'none', fontWeight: 500, transition: 'color 0.2s' }} onMouseEnter={e => e.currentTarget.style.color = 'var(--primary)'} onMouseLeave={e => e.currentTarget.style.color = 'var(--text-secondary)'}>
+      <Link
+        to="/marketplace"
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: '8px',
+          color: 'var(--text-secondary)',
+          marginBottom: '32px',
+          textDecoration: 'none',
+          fontWeight: 500,
+          transition: 'color 0.2s'
+        }}
+        onMouseEnter={e => { e.currentTarget.style.color = 'var(--primary)'; }}
+        onMouseLeave={e => { e.currentTarget.style.color = 'var(--text-secondary)'; }}
+      >
         <FontAwesomeIcon icon={faArrowLeft} /> Volver al Marketplace
       </Link>
 
-      {/* ── HEADER HERO WOW ────────────────────────────────────────────── */}
       <div style={{ marginBottom: '48px' }}>
-        <h1 style={{ 
-          fontSize: 'clamp(2.5rem, 5vw, 3.8rem)', 
-          fontWeight: 800, 
-          marginBottom: '20px', 
-          lineHeight: 1.1, 
-          background: 'linear-gradient(to right, #ffffff, #a78bfa)', 
-          WebkitBackgroundClip: 'text', 
+        <h1 style={{
+          fontSize: 'clamp(2.5rem, 5vw, 3.8rem)',
+          fontWeight: 800,
+          marginBottom: '20px',
+          lineHeight: 1.1,
+          background: 'linear-gradient(to right, #ffffff, #a78bfa)',
+          WebkitBackgroundClip: 'text',
           WebkitTextFillColor: 'transparent',
           letterSpacing: '-1px'
         }}>
           {app.titulo}
         </h1>
-        
+
         <div style={{ display: 'flex', alignItems: 'center', gap: '20px', flexWrap: 'wrap', marginBottom: '28px' }}>
           {app.estado === 'ACTIVA' && (
-            <div style={{ background: 'rgba(59, 130, 246, 0.1)', color: '#60a5fa', padding: '6px 14px', borderRadius: '30px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.9rem', fontWeight: 600, border: '1px solid rgba(59,130,246,0.2)' }}>
+            <div style={{
+              background: 'rgba(59, 130, 246, 0.1)',
+              color: '#60a5fa',
+              padding: '6px 14px',
+              borderRadius: '30px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              fontSize: '0.9rem',
+              fontWeight: 600,
+              border: '1px solid rgba(59,130,246,0.2)'
+            }}>
               <FontAwesomeIcon icon={faCheckCircle} /> Activa
             </div>
           )}
           {app.sello_calidad && (
-            <div style={{ background: 'linear-gradient(135deg, #059669, #10b981)', padding: '6px 14px', borderRadius: '30px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.9rem', fontWeight: 700, color: 'white', boxShadow: '0 4px 12px rgba(16,185,129,0.3)' }}>
+            <div style={{
+              background: 'linear-gradient(135deg, #059669, #10b981)',
+              padding: '6px 14px',
+              borderRadius: '30px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              fontSize: '0.9rem',
+              fontWeight: 700,
+              color: 'white',
+              boxShadow: '0 4px 12px rgba(16,185,129,0.3)'
+            }}>
               <FontAwesomeIcon icon={faShieldHalved} /> Código Verificado
             </div>
           )}
-          
+
           <div style={{ width: '1px', height: '24px', background: 'var(--border-color)', margin: '0 4px' }}></div>
-          
+
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-             <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: 'linear-gradient(135deg, var(--primary), #8b5cf6)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.9rem', boxShadow: '0 2px 8px rgba(139,92,246,0.4)' }}>
-                <FontAwesomeIcon icon={faUser} />
-             </div>
-             <div style={{ display: 'flex', flexDirection: 'column' }}>
-                <span style={{ color: 'var(--text-secondary)', fontSize: '0.75rem', lineHeight: 1 }}>Desarrollador</span>
-                <span style={{ color: '#fff', fontWeight: 600, fontSize: '1rem', lineHeight: 1.2 }}>{vendedor?.nombre || 'Cargando...'}</span>
-             </div>
+            <div style={{
+              width: '32px',
+              height: '32px',
+              borderRadius: '50%',
+              background: 'linear-gradient(135deg, var(--primary), #8b5cf6)',
+              color: 'white',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: '0.9rem',
+              boxShadow: '0 2px 8px rgba(139,92,246,0.4)'
+            }}>
+              <FontAwesomeIcon icon={faUser} />
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column' }}>
+              <span style={{ color: 'var(--text-secondary)', fontSize: '0.75rem', lineHeight: 1 }}>Desarrollador</span>
+              <span style={{ color: '#fff', fontWeight: 600, fontSize: '1rem', lineHeight: 1.2 }}>{vendedor?.nombre || 'Cargando...'}</span>
+            </div>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-secondary)', fontSize: '0.95rem', marginLeft: '8px' }}>
-             <FontAwesomeIcon icon={faCalendarAlt} /> <span>{new Date(app.fecha_publicacion).toLocaleDateString()}</span>
+            <FontAwesomeIcon icon={faCalendarAlt} /> <span>{new Date(app.fecha_publicacion).toLocaleDateString()}</span>
           </div>
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
-          {app.tecnologia.split(',').map(t => (
-            <span key={t} style={{ background: 'var(--surface-hover)', color: '#e5e7eb', padding: '8px 16px', borderRadius: '8px', fontSize: '0.9rem', fontWeight: 500, border: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: '8px', boxShadow: '0 2px 4px rgba(0,0,0,0.2)' }}>
+          {technologies.map((tech, idx) => (
+            <span
+              key={`${tech}-${idx}`}
+              style={{
+                background: 'var(--surface-hover)',
+                color: '#e5e7eb',
+                padding: '8px 16px',
+                borderRadius: '8px',
+                fontSize: '0.9rem',
+                fontWeight: 500,
+                border: '1px solid var(--border-color)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                boxShadow: '0 2px 4px rgba(0,0,0,0.2)'
+              }}
+            >
               <FontAwesomeIcon icon={faMicrochip} style={{ color: 'var(--primary)' }} />
-              {t.trim()}
+              {tech}
             </span>
           ))}
         </div>
       </div>
 
-      {/* ── 2-COLUMN LAYOUT ────────────────────────────────────────────── */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 380px', gap: '40px', alignItems: 'start' }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
-          
-          {/* Galería de Imágenes */}
           {imagesList.length > 0 && (
             <div className="glass-card" style={{ padding: '16px' }}>
               <div style={{ position: 'relative', width: '100%', height: '450px', borderRadius: '12px', overflow: 'hidden', background: '#000' }}>
-                <img 
-                  src={`${imagesList[activeImage]}`} 
-                  alt={`${app.titulo} screenshot ${activeImage + 1}`} 
-                  style={{ width: '100%', height: '100%', objectFit: 'contain' }} 
+                <img
+                  src={imagesList[activeImage]}
+                  alt={`${app.titulo} screenshot ${activeImage + 1}`}
+                  style={{ width: '100%', height: '100%', objectFit: 'contain' }}
                 />
-                
+
                 {imagesList.length > 1 && (
                   <>
-                    <button 
+                    <button
                       onClick={handlePrevImage}
-                      style={{ position: 'absolute', left: '16px', top: '50%', transform: 'translateY(-50%)', background: 'rgba(0,0,0,0.6)', color: 'white', border: '1px solid rgba(255,255,255,0.1)', width: '48px', height: '48px', borderRadius: '50%', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'all 0.2s', backdropFilter: 'blur(4px)' }}
-                      onMouseEnter={e => e.currentTarget.style.background = 'rgba(0,0,0,0.9)'}
-                      onMouseLeave={e => e.currentTarget.style.background = 'rgba(0,0,0,0.6)'}
+                      style={{
+                        position: 'absolute',
+                        left: '16px',
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        background: 'rgba(0,0,0,0.6)',
+                        color: 'white',
+                        border: '1px solid rgba(255,255,255,0.1)',
+                        width: '48px',
+                        height: '48px',
+                        borderRadius: '50%',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        transition: 'all 0.2s',
+                        backdropFilter: 'blur(4px)'
+                      }}
+                      onMouseEnter={e => { e.currentTarget.style.background = 'rgba(0,0,0,0.9)'; }}
+                      onMouseLeave={e => { e.currentTarget.style.background = 'rgba(0,0,0,0.6)'; }}
                     >
                       <FontAwesomeIcon icon={faChevronLeft} />
                     </button>
-                    <button 
+                    <button
                       onClick={handleNextImage}
-                      style={{ position: 'absolute', right: '16px', top: '50%', transform: 'translateY(-50%)', background: 'rgba(0,0,0,0.6)', color: 'white', border: '1px solid rgba(255,255,255,0.1)', width: '48px', height: '48px', borderRadius: '50%', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'all 0.2s', backdropFilter: 'blur(4px)' }}
-                      onMouseEnter={e => e.currentTarget.style.background = 'rgba(0,0,0,0.9)'}
-                      onMouseLeave={e => e.currentTarget.style.background = 'rgba(0,0,0,0.6)'}
+                      style={{
+                        position: 'absolute',
+                        right: '16px',
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        background: 'rgba(0,0,0,0.6)',
+                        color: 'white',
+                        border: '1px solid rgba(255,255,255,0.1)',
+                        width: '48px',
+                        height: '48px',
+                        borderRadius: '50%',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        transition: 'all 0.2s',
+                        backdropFilter: 'blur(4px)'
+                      }}
+                      onMouseEnter={e => { e.currentTarget.style.background = 'rgba(0,0,0,0.9)'; }}
+                      onMouseLeave={e => { e.currentTarget.style.background = 'rgba(0,0,0,0.6)'; }}
                     >
                       <FontAwesomeIcon icon={faChevronRight} />
                     </button>
                   </>
                 )}
               </div>
-              
-              {/* Miniaturas */}
+
               {imagesList.length > 1 && (
                 <div style={{ display: 'flex', gap: '12px', marginTop: '16px', overflowX: 'auto', paddingBottom: '8px' }}>
                   {imagesList.map((img, idx) => (
-                    <div 
-                      key={idx} 
+                    <div
+                      key={idx}
                       onClick={() => setActiveImage(idx)}
-                      style={{ 
-                        width: '80px', height: '60px', borderRadius: '8px', overflow: 'hidden', cursor: 'pointer', flexShrink: 0,
+                      style={{
+                        width: '80px',
+                        height: '60px',
+                        borderRadius: '8px',
+                        overflow: 'hidden',
+                        cursor: 'pointer',
+                        flexShrink: 0,
                         border: activeImage === idx ? '2px solid var(--primary)' : '2px solid transparent',
                         opacity: activeImage === idx ? 1 : 0.5,
                         transition: 'all 0.2s',
                         boxShadow: activeImage === idx ? '0 0 0 2px rgba(59,130,246,0.3)' : 'none'
                       }}
                     >
-                      <img src={`${img}`} alt={`thumb ${idx}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      <img src={img} alt={`thumb ${idx}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                     </div>
                   ))}
                 </div>
@@ -308,17 +479,15 @@ const AppDetail: React.FC = () => {
             </div>
           )}
 
-          {/* Descripción */}
           <div className="glass-card">
-             <h3 style={{ marginBottom: '20px', fontSize: '1.5rem', color: '#fff', display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <FontAwesomeIcon icon={faBoxOpen} color="var(--primary)" /> Acerca de esta aplicación
-             </h3>
-             <p style={{ color: 'var(--text-secondary)', fontSize: '1.1rem', lineHeight: '1.8', whiteSpace: 'pre-line', margin: 0 }}>
-               {app.descripcion}
-             </p>
+            <h3 style={{ marginBottom: '20px', fontSize: '1.5rem', color: '#fff', display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <FontAwesomeIcon icon={faBoxOpen} color="var(--primary)" /> Acerca de esta aplicación
+            </h3>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '1.1rem', lineHeight: '1.8', whiteSpace: 'pre-line', margin: 0 }}>
+              {app.descripcion}
+            </p>
           </div>
 
-          {/* Documentación (si existe) */}
           {app.manual_markdown && (
             <div className="glass-card">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '20px' }}>
@@ -326,25 +495,29 @@ const AppDetail: React.FC = () => {
                   <h3 style={{ margin: '0 0 12px 0', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '1.4rem' }}>
                     <FontAwesomeIcon icon={faBookOpen} color="var(--primary)" /> Documentación Técnica
                   </h3>
-                  <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '1rem', lineHeight: 1.5, maxWidth: '400px' }}>El desarrollador ha adjuntado un manual detallado con instrucciones de instalación, uso y arquitectura.</p>
+                  <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '1rem', lineHeight: 1.5, maxWidth: '400px' }}>
+                    El desarrollador ha adjuntado un manual detallado con instrucciones de instalación, uso y arquitectura.
+                  </p>
                 </div>
-                <button onClick={() => {
-                  setShowDocModal(true);
-                  if (user && user.rol === 'COMPRADOR' && app) {
-                    fetch(`${API_URL}/ai/track`, {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ usuario_id: user.id, app_id: app.id, tipo_accion: 'ver_doc' })
-                    }).catch(() => {});
-                  }
-                }} className="btn btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '14px 28px', fontWeight: 600, fontSize: '1.05rem', boxShadow: '0 4px 15px rgba(59,130,246,0.4)' }}>
+                <button
+                  onClick={handleOpenDocumentation}
+                  className="btn btn-primary"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '10px',
+                    padding: '14px 28px',
+                    fontWeight: 600,
+                    fontSize: '1.05rem',
+                    boxShadow: '0 4px 15px rgba(59,130,246,0.4)'
+                  }}
+                >
                   <FontAwesomeIcon icon={faBookOpen} /> Leer Documentación
                 </button>
               </div>
             </div>
           )}
 
-          {/* Reseñas */}
           <div className="glass-card">
             <h3 style={{ marginBottom: '24px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '1.4rem' }}>
               <FontAwesomeIcon icon={faComment} color="var(--primary)" /> Reseñas de Compradores
@@ -356,23 +529,23 @@ const AppDetail: React.FC = () => {
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-                {reviews.map(r => (
-                  <div key={r.id} style={{ padding: '20px', background: 'var(--surface-hover)', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
+                {reviews.map(review => (
+                  <div key={review.id} style={{ padding: '20px', background: 'var(--surface-hover)', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '12px' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '4px', color: '#fbbf24' }}>
                         {[1, 2, 3, 4, 5].map(star => (
-                          <FontAwesomeIcon 
-                            key={star} 
-                            icon={star <= r.estrellas ? faStar : (star - 0.5 === r.estrellas ? faStarHalfAlt : faStar)} 
-                            style={{ opacity: star <= Math.ceil(r.estrellas) ? 1 : 0.3 }} 
+                          <FontAwesomeIcon
+                            key={star}
+                            icon={star <= review.estrellas ? faStar : (star - 0.5 === review.estrellas ? faStarHalfAlt : faStar)}
+                            style={{ opacity: star <= Math.ceil(review.estrellas) ? 1 : 0.3 }}
                           />
                         ))}
                       </div>
                       <div style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-                        {new Date(r.fecha).toLocaleDateString()}
+                        {new Date(review.fecha).toLocaleDateString()}
                       </div>
                     </div>
-                    <p style={{ color: 'var(--text-primary)', margin: 0, fontSize: '1.05rem', lineHeight: 1.6 }}>{r.comentario}</p>
+                    <p style={{ color: 'var(--text-primary)', margin: 0, fontSize: '1.05rem', lineHeight: 1.6 }}>{review.comentario}</p>
                   </div>
                 ))}
               </div>
@@ -380,28 +553,37 @@ const AppDetail: React.FC = () => {
           </div>
         </div>
 
-        {/* ── COLUMNA DERECHA (STICKY) ────────────────────────────────────────────── */}
         <div style={{ position: 'sticky', top: '100px', display: 'flex', flexDirection: 'column', gap: '24px' }}>
-          
-          {/* Tarjeta de Compra */}
           <div className="glass-card" style={{ padding: '32px 24px', border: '1px solid rgba(59,130,246,0.3)', boxShadow: '0 10px 40px rgba(0,0,0,0.2)' }}>
             <h3 style={{ fontSize: '1.1rem', color: 'var(--text-secondary)', marginBottom: '8px', fontWeight: 500 }}>Licencia Completa</h3>
             <div style={{ fontSize: '3.5rem', fontWeight: 800, fontFamily: 'var(--font-heading)', color: 'var(--text-primary)', marginBottom: '32px', lineHeight: 1, letterSpacing: '-1px' }}>
               Bs. {app.precio_venta.toFixed(2)}
             </div>
 
-            {(!user || user.rol === 'COMPRADOR') ? (
+            {!user || user.rol === 'COMPRADOR' ? (
               <>
-                <button 
+                <button
                   onClick={handlePurchaseClick}
                   disabled={loadingPurchase}
-                  className="btn btn-primary" 
-                  style={{ width: '100%', padding: '18px', fontSize: '1.15rem', fontWeight: 700, marginBottom: '20px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px', boxShadow: '0 4px 20px rgba(59,130,246,0.4)', transition: 'all 0.2s' }}
+                  className="btn btn-primary"
+                  style={{
+                    width: '100%',
+                    padding: '18px',
+                    fontSize: '1.15rem',
+                    fontWeight: 700,
+                    marginBottom: '20px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '12px',
+                    boxShadow: '0 4px 20px rgba(59,130,246,0.4)',
+                    transition: 'all 0.2s'
+                  }}
                 >
-                  {loadingPurchase ? <FontAwesomeIcon icon={faSpinner} spin /> : <FontAwesomeIcon icon={faShoppingCart} />} 
+                  {loadingPurchase ? <FontAwesomeIcon icon={faSpinner} spin /> : <FontAwesomeIcon icon={faShoppingCart} />}
                   Adquirir Código Fuente
                 </button>
-                
+
                 {!user ? (
                   <div style={{ background: 'rgba(255,255,255,0.03)', padding: '16px', borderRadius: '12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
@@ -421,13 +603,22 @@ const AppDetail: React.FC = () => {
                     </p>
                   </div>
                 )}
-                
-                {/* CU25: Botón Reportar (Solo visible para compradores/logueados) */}
+
                 {user && (
-                  <button 
+                  <button
                     onClick={() => setShowReportModal(true)}
-                    className="btn btn-outline" 
-                    style={{ width: '100%', marginTop: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', color: '#ef4444', borderColor: 'rgba(239,68,68,0.3)', fontSize: '0.9rem' }}
+                    className="btn btn-outline"
+                    style={{
+                      width: '100%',
+                      marginTop: '12px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '8px',
+                      color: '#ef4444',
+                      borderColor: 'rgba(239,68,68,0.3)',
+                      fontSize: '0.9rem'
+                    }}
                   >
                     <FontAwesomeIcon icon={faFlag} /> Reportar Aplicación
                   </button>
@@ -442,28 +633,34 @@ const AppDetail: React.FC = () => {
               </div>
             )}
           </div>
-          
-          {/* Card Secundaria (Garantía) */}
+
           <div className="glass-card" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
-               <FontAwesomeIcon icon={faCodeBranch} style={{ color: 'var(--primary)', fontSize: '1.2rem', marginTop: '2px' }} />
-               <div>
-                  <h4 style={{ margin: '0 0 4px 0', fontSize: '1rem', color: '#fff' }}>Código Garantizado</h4>
-                  <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>Revisamos que el código compile y se entregue tal como se describe.</p>
-               </div>
+              <FontAwesomeIcon icon={faCodeBranch} style={{ color: 'var(--primary)', fontSize: '1.2rem', marginTop: '2px' }} />
+              <div>
+                <h4 style={{ margin: '0 0 4px 0', fontSize: '1rem', color: '#fff' }}>Código Garantizado</h4>
+                <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                  Revisamos que el código compile y se entregue tal como se describe.
+                </p>
+              </div>
             </div>
           </div>
-          
         </div>
       </div>
+
       <AIChatbot appId={app.id} />
 
-      {/* ── Modal Lector de Documentación ────────────────────────────────────────────── */}
       {showDocModal && (
         <div style={{
-          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.85)',
-          backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center',
-          zIndex: 2000, padding: '20px'
+          position: 'fixed',
+          inset: 0,
+          background: 'rgba(0,0,0,0.85)',
+          backdropFilter: 'blur(8px)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 2000,
+          padding: '20px'
         }}>
           <div className="glass-card animate-fade-in" style={{ width: '100%', maxWidth: '900px', height: '90vh', display: 'flex', flexDirection: 'column', padding: 0, overflow: 'hidden' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '20px 30px', borderBottom: '1px solid var(--border-color)', background: 'rgba(255,255,255,0.02)' }}>
@@ -471,7 +668,12 @@ const AppDetail: React.FC = () => {
                 <FontAwesomeIcon icon={faBookOpen} color="var(--primary)" />
                 Lector de Documentación
               </h3>
-              <button onClick={() => setShowDocModal(false)} style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', fontSize: '1.5rem', transition: 'color 0.2s' }} onMouseEnter={e => e.currentTarget.style.color = 'white'} onMouseLeave={e => e.currentTarget.style.color = 'var(--text-secondary)'}>
+              <button
+                onClick={() => setShowDocModal(false)}
+                style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', fontSize: '1.5rem', transition: 'color 0.2s' }}
+                onMouseEnter={e => { e.currentTarget.style.color = 'white'; }}
+                onMouseLeave={e => { e.currentTarget.style.color = 'var(--text-secondary)'; }}
+              >
                 <FontAwesomeIcon icon={faTimes} />
               </button>
             </div>
@@ -485,12 +687,16 @@ const AppDetail: React.FC = () => {
         </div>
       )}
 
-      {/* ── CU25: Modal Reportar Aplicación ────────────────────────────────────────────── */}
       {showReportModal && (
         <div style={{
-          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          zIndex: 1000, padding: '20px'
+          position: 'fixed',
+          inset: 0,
+          background: 'rgba(0,0,0,0.6)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 1000,
+          padding: '20px'
         }}>
           <div className="glass-card animate-fade-in" style={{ width: '100%', maxWidth: '480px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
@@ -502,7 +708,7 @@ const AppDetail: React.FC = () => {
                 <FontAwesomeIcon icon={faTimes} />
               </button>
             </div>
-            
+
             <p style={{ color: 'var(--text-secondary)', marginBottom: '20px', fontSize: '0.95rem' }}>
               ¿Encontraste un problema con esta aplicación? Selecciona el motivo y descríbelo para que nuestro equipo lo revise.
             </p>
@@ -520,10 +726,10 @@ const AppDetail: React.FC = () => {
 
             <div className="form-group">
               <label className="form-label">Descripción detallada (Opcional)</label>
-              <textarea 
-                className="form-control" 
-                rows={4} 
-                value={reportDescripcion} 
+              <textarea
+                className="form-control"
+                rows={4}
+                value={reportDescripcion}
                 onChange={e => setReportDescripcion(e.target.value)}
                 placeholder="Por favor, da más detalles sobre el problema..."
               ></textarea>
@@ -531,8 +737,12 @@ const AppDetail: React.FC = () => {
 
             <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end', marginTop: '28px' }}>
               <button onClick={() => setShowReportModal(false)} className="btn btn-outline">Cancelar</button>
-              <button onClick={handleReport} className="btn btn-primary"
-                disabled={reporting} style={{ background: '#ef4444', borderColor: '#ef4444' }}>
+              <button
+                onClick={handleReport}
+                className="btn btn-primary"
+                disabled={reporting}
+                style={{ background: '#ef4444', borderColor: '#ef4444' }}
+              >
                 {reporting ? <><FontAwesomeIcon icon={faSpinner} spin /> Enviando...</> : <><FontAwesomeIcon icon={faFlag} /> Enviar Reporte</>}
               </button>
             </div>

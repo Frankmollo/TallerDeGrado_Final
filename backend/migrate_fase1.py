@@ -1,29 +1,31 @@
-"""
-Script de migración: agrega columnas nuevas a la tabla 'usuarios'
-para CU4 (reset_token, reset_token_expiry) y CU5 (telefono, descripcion, foto_url).
-Ejecutar una sola vez.
-"""
 import sys
-sys.path.insert(0, '.')
 
-from database import engine
+sys.path.insert(0, ".")
+
 from sqlalchemy import text
 
-migrations = [
+from database import engine
+
+MIGRATIONS = (
     "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS telefono VARCHAR;",
     "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS descripcion TEXT;",
     "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS foto_url VARCHAR;",
     "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS reset_token VARCHAR;",
     "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS reset_token_expiry TIMESTAMP;",
-]
+)
 
-with engine.connect() as conn:
-    for sql in migrations:
+
+def run_migrations() -> None:
+    for sql in MIGRATIONS:
         try:
-            conn.execute(text(sql))
+            with engine.begin() as conn:
+                conn.execute(text(sql))
             print(f"OK: {sql}")
-        except Exception as e:
-            print(f"WARN: {sql}\n   -> {e}")
-    conn.commit()
+        except Exception as exc:
+            print(f"WARN: {sql}\n   -> {exc}")
 
-print("\nMigracion completada.")
+    print("\nMigracion completada.")
+
+
+if __name__ == "__main__":
+    run_migrations()

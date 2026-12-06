@@ -52,7 +52,7 @@
   border-radius: 100px;
   margin-bottom: 64px;
   background: var(--surface-color);
-  box-shadow: 0 20px 40px rgba(0,0,0,0.3);
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.3);
 }
 
 .search-icon {
@@ -113,7 +113,6 @@
   background: var(--glass-border);
 }
 
-/* Features Section */
 .section-header {
   text-align: center;
   margin-bottom: 64px;
@@ -162,7 +161,6 @@
   font-size: 1rem;
 }
 
-/* CTA Section */
 .cta-section {
   margin-bottom: 120px;
 }
@@ -200,29 +198,29 @@
   .hero-title {
     font-size: 3rem;
   }
-  
+
   .search-bar {
     flex-direction: column;
     padding: 16px;
     border-radius: 24px;
     gap: 16px;
   }
-  
+
   .search-input {
     width: 100%;
     text-align: center;
     margin-bottom: 8px;
   }
-  
+
   .search-btn {
     width: 100%;
   }
-  
+
   .hero-stats {
     flex-direction: column;
     gap: 24px;
   }
-  
+
   .stat-divider {
     width: 100px;
     height: 1px;

@@ -1,79 +1,167 @@
-from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
-from sqlalchemy.orm import Session
-from typing import List, Dict, Any
-from database import get_db
-import models
-import schemas
 import json
 import os
-from pywebpush import webpush, WebPushException
+import re
+from typing import Dict, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
+from pywebpush import WebPushException, webpush
+from sqlalchemy.orm import Session
+
+from database import get_db
+import models
 
 router = APIRouter(prefix="/api/notificaciones", tags=["Notificaciones"])
 
-# Dictionary to store active websocket connections
-# En AWS usaríamos Redis o pub/sub real, pero en local usaremos la memoria
+FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
+DEFAULT_VAPID_EMAIL = "mailto:admin@uagrm.edu.bo"
+MAX_NOTIFICATIONS_LIMIT = 50
+
+
 class ConnectionManager:
-    def __init__(self):
+    def __init__(self) -> None:
         self.active_connections: Dict[int, WebSocket] = {}
 
-    async def connect(self, websocket: WebSocket, user_id: int):
+    async def connect(self, websocket: WebSocket, user_id: int) -> None:
         await websocket.accept()
         self.active_connections[user_id] = websocket
 
-    def disconnect(self, user_id: int):
-        if user_id in self.active_connections:
+    def disconnect(self, user_id: int, websocket: Optional[WebSocket] = None) -> None:
+        current = self.active_connections.get(user_id)
+        if current is None:
+            return
+        if websocket is None or current is websocket:
             del self.active_connections[user_id]
 
-    async def send_personal_message(self, message: str, user_id: int):
-        if user_id in self.active_connections:
-            await self.active_connections[user_id].send_text(message)
+    async def send_personal_message(self, message: str, user_id: int) -> None:
+        websocket = self.active_connections.get(user_id)
+        if not websocket:
+            return
+        try:
+            await websocket.send_text(message)
+        except Exception:
+            self.disconnect(user_id, websocket)
+
 
 manager = ConnectionManager()
 
+
+def _persist_notification(
+    db: Session,
+    usuario_id: int,
+    titulo: str,
+    mensaje: str,
+) -> models.Notificacion:
+    notif = models.Notificacion(usuario_id=usuario_id, titulo=titulo, mensaje=mensaje)
+    db.add(notif)
+    db.commit()
+    db.refresh(notif)
+    return notif
+
+
+def _send_web_push_notifications(
+    db: Session,
+    usuario_id: int,
+    titulo: str,
+    mensaje: str,
+) -> None:
+    vapid_private_key = os.getenv("VAPID_PRIVATE_KEY")
+    if not vapid_private_key:
+        return
+
+    subs = db.query(models.SuscripcionPush).filter(
+        models.SuscripcionPush.usuario_id == usuario_id
+    ).all()
+    if not subs:
+        return
+
+    vapid_claims = {"sub": os.getenv("VAPID_CLAIMS_EMAIL", DEFAULT_VAPID_EMAIL)}
+    mensaje_push = re.sub(r"\*\*(.*?)\*\*", r"\1", mensaje)
+    payload = json.dumps(
+        {
+            "title": titulo,
+            "body": mensaje_push,
+            "url": f"{FRONTEND_URL}/dashboard",
+        }
+    )
+
+    for sub in subs:
+        subscription_info = {
+            "endpoint": sub.endpoint,
+            "keys": {
+                "p256dh": sub.p256dh,
+                "auth": sub.auth,
+            },
+        }
+        try:
+            webpush(
+                subscription_info=subscription_info,
+                data=payload,
+                vapid_private_key=vapid_private_key,
+                vapid_claims=vapid_claims,
+            )
+        except WebPushException as exc:
+            if exc.response and exc.response.status_code in (404, 410):
+                db.delete(sub)
+                db.commit()
+        except Exception:
+            continue
+
+
+async def enviar_notificacion(db: Session, usuario_id: int, titulo: str, mensaje: str) -> None:
+    notif = _persist_notification(db, usuario_id, titulo, mensaje)
+    fecha_iso = notif.fecha_creacion.isoformat() if notif.fecha_creacion else None
+
+    await manager.send_personal_message(
+        json.dumps(
+            {
+                "type": "NEW_NOTIFICATION",
+                "id": notif.id,
+                "titulo": titulo,
+                "mensaje": mensaje,
+                "fecha": fecha_iso,
+            }
+        ),
+        usuario_id,
+    )
+
+    _send_web_push_notifications(db, usuario_id, titulo, mensaje)
+
+
 @router.websocket("/ws/{user_id}")
 async def websocket_endpoint(websocket: WebSocket, user_id: int):
-    """
-    CU20: WebSockets. Endpoint para recibir notificaciones en tiempo real en la campana.
-    """
     await manager.connect(websocket, user_id)
     try:
         while True:
-            # Mantener la conexión viva
             data = await websocket.receive_text()
             if data == "ping":
                 await websocket.send_text("pong")
-    except WebSocketDisconnect:
-        manager.disconnect(user_id)
+    except (WebSocketDisconnect, Exception):
+        manager.disconnect(user_id, websocket)
 
-
-# --- API VAPID para Push Notifications ---
 
 @router.get("/vapid-public-key")
 def get_vapid_public_key():
-    """Retorna la llave pública para que el ServiceWorker se suscriba."""
     return {"public_key": os.getenv("VAPID_PUBLIC_KEY")}
+
 
 @router.post("/subscribe")
 def subscribe_push(sub_data: dict, db: Session = Depends(get_db)):
-    """
-    CU21: Guarda la suscripción Push del navegador del usuario.
-    """
     endpoint = sub_data.get("endpoint")
-    keys = sub_data.get("keys", {})
+    keys = sub_data.get("keys") or {}
     p256dh = keys.get("p256dh")
     auth = keys.get("auth")
 
     if not endpoint or not p256dh or not auth:
         raise HTTPException(status_code=400, detail="Datos de suscripción incompletos")
-        
+
     usuario_id = sub_data.get("usuario_id")
     if not usuario_id:
         raise HTTPException(status_code=400, detail="usuario_id es requerido")
 
-    # Check if subscription already exists
-    existing = db.query(models.SuscripcionPush).filter(models.SuscripcionPush.endpoint == endpoint).first()
+    existing = db.query(models.SuscripcionPush).filter(
+        models.SuscripcionPush.endpoint == endpoint
+    ).first()
     if existing:
-        # Update just in case user changed
         existing.usuario_id = usuario_id
         db.commit()
         return {"status": "ok", "message": "Suscripción actualizada"}
@@ -82,86 +170,40 @@ def subscribe_push(sub_data: dict, db: Session = Depends(get_db)):
         usuario_id=usuario_id,
         endpoint=endpoint,
         p256dh=p256dh,
-        auth=auth
+        auth=auth,
     )
     db.add(new_sub)
     db.commit()
     return {"status": "ok", "message": "Suscripción guardada"}
 
-# --- Helper para Enviar Notificaciones ---
-async def enviar_notificacion(db: Session, usuario_id: int, titulo: str, mensaje: str):
-    """Guarda en BD, envía por WebSocket y dispara Web Push Notification"""
-    
-    # 1. Guardar en BD
-    notif = models.Notificacion(usuario_id=usuario_id, titulo=titulo, mensaje=mensaje)
-    db.add(notif)
-    db.commit()
-    db.refresh(notif)
-
-    # 2. WebSocket (In-App)
-    await manager.send_personal_message(json.dumps({
-        "type": "NEW_NOTIFICATION",
-        "id": notif.id,
-        "titulo": titulo,
-        "mensaje": mensaje,
-        "fecha": notif.fecha_creacion.isoformat()
-    }), usuario_id)
-
-    # 3. Web Push Notification
-    subs = db.query(models.SuscripcionPush).filter(models.SuscripcionPush.usuario_id == usuario_id).all()
-    if subs:
-        vapid_private_key = os.getenv("VAPID_PRIVATE_KEY")
-        vapid_claims = {"sub": os.getenv("VAPID_CLAIMS_EMAIL", "mailto:admin@uagrm.edu.bo")}
-        import re
-        mensaje_push = re.sub(r'\*\*(.*?)\*\*', r'\1', mensaje)
-        
-        payload = json.dumps({
-            "title": titulo,
-            "body": mensaje_push,
-            "url": "http://localhost:5173/dashboard" # o mis-compras
-        })
-
-        for sub in subs:
-            try:
-                subscription_info = {
-                    "endpoint": sub.endpoint,
-                    "keys": {
-                        "p256dh": sub.p256dh,
-                        "auth": sub.auth
-                    }
-                }
-                webpush(
-                    subscription_info=subscription_info,
-                    data=payload,
-                    vapid_private_key=vapid_private_key,
-                    vapid_claims=vapid_claims
-                )
-            except WebPushException as ex:
-                # If subscription is dead/unsubscribed, we could delete it
-                if ex.response and ex.response.status_code in [404, 410]:
-                    db.delete(sub)
-                    db.commit()
-                print("Push Error:", ex)
-
-# --- Endpoints REST para historial de notificaciones ---
 
 @router.get("/{usuario_id}")
 def get_notificaciones(usuario_id: int, db: Session = Depends(get_db)):
-    """Obtiene las últimas notificaciones del usuario."""
-    notifs = db.query(models.Notificacion).filter(models.Notificacion.usuario_id == usuario_id).order_by(models.Notificacion.fecha_creacion.desc()).limit(50).all()
-    
-    # We will just return dicts manually to avoid creating extensive schemas right now
-    return [{
-        "id": n.id,
-        "titulo": n.titulo,
-        "mensaje": n.mensaje,
-        "leido": n.leido,
-        "fecha": n.fecha_creacion
-    } for n in notifs]
+    notifs = (
+        db.query(models.Notificacion)
+        .filter(models.Notificacion.usuario_id == usuario_id)
+        .order_by(models.Notificacion.fecha_creacion.desc())
+        .limit(MAX_NOTIFICATIONS_LIMIT)
+        .all()
+    )
+    return [
+        {
+            "id": notif.id,
+            "titulo": notif.titulo,
+            "mensaje": notif.mensaje,
+            "leido": notif.leido,
+            "fecha": notif.fecha_creacion,
+        }
+        for notif in notifs
+    ]
+
 
 @router.post("/{notif_id}/leer")
 def marcar_como_leida(notif_id: int, usuario_id: int, db: Session = Depends(get_db)):
-    notif = db.query(models.Notificacion).filter(models.Notificacion.id == notif_id, models.Notificacion.usuario_id == usuario_id).first()
+    notif = db.query(models.Notificacion).filter(
+        models.Notificacion.id == notif_id,
+        models.Notificacion.usuario_id == usuario_id,
+    ).first()
     if notif:
         notif.leido = True
         db.commit()

@@ -3,9 +3,8 @@ import { Navigate } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faDollarSign, faShoppingCart, faChartLine, faSpinner, faBoxOpen } from '@fortawesome/free-solid-svg-icons';
 import { useAuth } from '../context/AuthContext';
+import { API_URL } from '../config/api';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
-
-const API_URL = '/api';
 
 interface Venta {
   id_venta: number;
@@ -21,37 +20,90 @@ interface DashboardData {
   historial: Venta[];
 }
 
+interface MonthlySalesPoint {
+  name: string;
+  Ventas: number;
+}
+
+interface TopAppPoint {
+  name: string;
+  Ingresos: number;
+}
+
+interface CategorySalesPoint {
+  name: string;
+  value: number;
+}
+
+interface SalesMetrics {
+  ventas_mensuales: MonthlySalesPoint[];
+  top_apps: TopAppPoint[];
+  ventas_por_categoria: CategorySalesPoint[];
+}
+
+const TOP_APPS_PALETTE = ['#8b5cf6', '#3b82f6', '#10b981', '#f59e0b'];
+const CATEGORY_PALETTE = ['#f43f5e', '#ec4899', '#8b5cf6', '#3b82f6', '#10b981', '#f59e0b'];
+
 const SalesDashboard: React.FC = () => {
   const { user } = useAuth();
   const [data, setData] = useState<DashboardData | null>(null);
-  const [metrics, setMetrics] = useState<any>(null);
+  const [metrics, setMetrics] = useState<SalesMetrics | null>(null);
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!user || user.rol !== 'VENDEDOR') {
+      setLoading(false);
+      return;
+    }
+
+    let isCancelled = false;
+
+    const loadDashboard = async () => {
+      try {
+        const [ventasRes, metricasRes] = await Promise.all([
+          fetch(`${API_URL}/dashboard/ventas/${user.id}`),
+          fetch(`${API_URL}/dashboard/metricas/${user.id}`)
+        ]);
+
+        const ventasData: DashboardData | null = ventasRes.ok ? await ventasRes.json() : null;
+        const metricasData: SalesMetrics | null = metricasRes.ok ? await metricasRes.json() : null;
+
+        if (!isCancelled) {
+          setData(ventasData);
+          setMetrics(metricasData);
+        }
+      } catch (err) {
+        console.error(err);
+      } finally {
+        if (!isCancelled) {
+          setLoading(false);
+        }
+      }
+    };
+
+    loadDashboard();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [user]);
 
   if (!user || user.rol !== 'VENDEDOR') return <Navigate to="/marketplace" />;
 
-  useEffect(() => {
-    if (!user) return;
-    Promise.all([
-      fetch(`${API_URL}/dashboard/ventas/${user.id}`).then(res => res.json()),
-      fetch(`${API_URL}/dashboard/metricas/${user.id}`).then(res => res.json())
-    ])
-    .then(([ventasData, metricasData]) => {
-      setData(ventasData);
-      setMetrics(metricasData);
-    })
-    .catch(console.error)
-    .finally(() => setLoading(false));
-  }, [user]);
-
-  if (loading) return (
-    <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', flex: 1, height: '60vh' }}>
-      <FontAwesomeIcon icon={faSpinner} spin style={{ fontSize: '40px', color: 'var(--primary)' }} />
-    </div>
-  );
+  if (loading) {
+    return (
+      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', flex: 1, height: '60vh' }}>
+        <FontAwesomeIcon icon={faSpinner} spin style={{ fontSize: '40px', color: 'var(--primary)' }} />
+      </div>
+    );
+  }
 
   const ventasTotales = data?.ventas_totales || 0;
   const cantidadVentas = data?.cantidad_ventas || 0;
   const historial = data?.historial || [];
+  const monthlySales = metrics?.ventas_mensuales || [];
+  const topApps = metrics?.top_apps || [];
+  const categorySales = metrics?.ventas_por_categoria || [];
 
   return (
     <div className="container" style={{ padding: '40px 24px', flex: 1 }}>
@@ -68,7 +120,7 @@ const SalesDashboard: React.FC = () => {
             <h2 style={{ fontSize: '1.8rem', margin: 0 }}>Bs. {ventasTotales.toFixed(2)}</h2>
           </div>
         </div>
-        
+
         <div className="glass-card animate-fade-in" style={{ display: 'flex', alignItems: 'center', gap: '20px', animationDelay: '0.1s' }}>
           <div style={{ padding: '16px', background: 'rgba(16, 185, 129, 0.1)', borderRadius: '12px', color: 'var(--success)' }}>
             <FontAwesomeIcon icon={faShoppingCart} size="2x" style={{ width: '32px', textAlign: 'center' }} />
@@ -78,7 +130,7 @@ const SalesDashboard: React.FC = () => {
             <h2 style={{ fontSize: '1.8rem', margin: 0 }}>{cantidadVentas}</h2>
           </div>
         </div>
-        
+
         <div className="glass-card animate-fade-in" style={{ display: 'flex', alignItems: 'center', gap: '20px', animationDelay: '0.2s' }}>
           <div style={{ padding: '16px', background: 'rgba(139, 92, 246, 0.1)', borderRadius: '12px', color: 'var(--accent)' }}>
             <FontAwesomeIcon icon={faChartLine} size="2x" style={{ width: '32px', textAlign: 'center' }} />
@@ -86,30 +138,33 @@ const SalesDashboard: React.FC = () => {
           <div>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: '4px' }}>Tasa de Conversión</p>
             <h2 style={{ fontSize: '1.8rem', margin: 0 }}>
-              {/* Fake metric since we don't track total platform visits globally yet */}
               {cantidadVentas > 0 ? '4.8%' : '0.0%'}
             </h2>
           </div>
         </div>
       </div>
 
-      {/* Gráficos Recharts */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(400px, 1fr))', gap: '24px', marginBottom: '40px' }}>
         <div className="glass-card animate-fade-in" style={{ animationDelay: '0.3s' }}>
           <h3 style={{ margin: '0 0 24px 0', borderBottom: '1px solid var(--border-color)', paddingBottom: '16px' }}>Ingresos Mensuales</h3>
           <div style={{ height: 300, width: '100%' }}>
-            {metrics?.ventas_mensuales?.length > 0 ? (
+            {monthlySales.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={metrics.ventas_mensuales}>
+                <BarChart data={monthlySales}>
                   <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.1)" />
                   <XAxis dataKey="name" stroke="var(--text-secondary)" />
                   <YAxis stroke="var(--text-secondary)" />
-                  <Tooltip cursor={{fill: 'rgba(255,255,255,0.05)'}} contentStyle={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border-color)', borderRadius: '8px', color: 'var(--text-primary)' }} />
+                  <Tooltip
+                    cursor={{ fill: 'rgba(255,255,255,0.05)' }}
+                    contentStyle={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border-color)', borderRadius: '8px', color: 'var(--text-primary)' }}
+                  />
                   <Bar dataKey="Ventas" fill="var(--primary)" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             ) : (
-              <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%', color: 'var(--text-secondary)' }}>No hay datos suficientes para el gráfico.</div>
+              <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%', color: 'var(--text-secondary)' }}>
+                No hay datos suficientes para el gráfico.
+              </div>
             )}
           </div>
         </div>
@@ -117,11 +172,11 @@ const SalesDashboard: React.FC = () => {
         <div className="glass-card animate-fade-in" style={{ animationDelay: '0.4s' }}>
           <h3 style={{ margin: '0 0 24px 0', borderBottom: '1px solid var(--border-color)', paddingBottom: '16px' }}>Top 3 Aplicaciones Más Vendidas</h3>
           <div style={{ height: 300, width: '100%' }}>
-            {metrics?.top_apps?.length > 0 ? (
+            {topApps.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
-                    data={metrics.top_apps}
+                    data={topApps}
                     cx="50%"
                     cy="50%"
                     innerRadius={60}
@@ -129,22 +184,26 @@ const SalesDashboard: React.FC = () => {
                     paddingAngle={5}
                     dataKey="Ingresos"
                   >
-                    {metrics.top_apps.map((entry: any, index: number) => (
-                      <Cell key={`cell-${index}`} fill={['#8b5cf6', '#3b82f6', '#10b981', '#f59e0b'][index % 4]} />
+                    {topApps.map((_, index) => (
+                      <Cell key={`cell-${index}`} fill={TOP_APPS_PALETTE[index % TOP_APPS_PALETTE.length]} />
                     ))}
                   </Pie>
-                  <Tooltip contentStyle={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border-color)', borderRadius: '8px', color: 'var(--text-primary)' }} />
+                  <Tooltip
+                    contentStyle={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border-color)', borderRadius: '8px', color: 'var(--text-primary)' }}
+                  />
                 </PieChart>
               </ResponsiveContainer>
             ) : (
-              <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%', color: 'var(--text-secondary)' }}>No hay suficientes ventas.</div>
+              <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%', color: 'var(--text-secondary)' }}>
+                No hay suficientes ventas.
+              </div>
             )}
           </div>
-          {metrics?.top_apps?.length > 0 && (
+          {topApps.length > 0 && (
             <div style={{ display: 'flex', justifyContent: 'center', gap: '16px', marginTop: '16px', flexWrap: 'wrap' }}>
-              {metrics.top_apps.map((app: any, idx: number) => (
-                <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <div style={{ width: 12, height: 12, borderRadius: '50%', backgroundColor: ['#8b5cf6', '#3b82f6', '#10b981', '#f59e0b'][idx % 4] }} />
+              {topApps.map((app, idx) => (
+                <div key={`${app.name}-${idx}`} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <div style={{ width: 12, height: 12, borderRadius: '50%', backgroundColor: TOP_APPS_PALETTE[idx % TOP_APPS_PALETTE.length] }} />
                   <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{app.name}</span>
                 </div>
               ))}
@@ -153,33 +212,37 @@ const SalesDashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* Gráfico Ventas por Categoría */}
       <div style={{ marginBottom: '40px' }}>
         <div className="glass-card animate-fade-in" style={{ animationDelay: '0.45s' }}>
           <h3 style={{ margin: '0 0 24px 0', borderBottom: '1px solid var(--border-color)', paddingBottom: '16px' }}>Ventas por Categoría</h3>
           <div style={{ height: 350, width: '100%' }}>
-            {metrics?.ventas_por_categoria?.length > 0 ? (
+            {categorySales.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
-                    data={metrics.ventas_por_categoria}
+                    data={categorySales}
                     cx="50%"
                     cy="50%"
                     innerRadius={70}
                     outerRadius={120}
                     paddingAngle={3}
                     dataKey="value"
-                    label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+                    label={({ name, percent }) => `${name ?? ''} ${((percent ?? 0) * 100).toFixed(0)}%`}
                   >
-                    {metrics.ventas_por_categoria.map((entry: any, index: number) => (
-                      <Cell key={`cell-cat-${index}`} fill={['#f43f5e', '#ec4899', '#8b5cf6', '#3b82f6', '#10b981', '#f59e0b'][index % 6]} />
+                    {categorySales.map((_, index) => (
+                      <Cell key={`cell-cat-${index}`} fill={CATEGORY_PALETTE[index % CATEGORY_PALETTE.length]} />
                     ))}
                   </Pie>
-                  <Tooltip contentStyle={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border-color)', borderRadius: '8px', color: 'var(--text-primary)' }} formatter={(value: number) => `Bs. ${value.toFixed(2)}`} />
+                  <Tooltip
+                    contentStyle={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border-color)', borderRadius: '8px', color: 'var(--text-primary)' }}
+                    formatter={(value) => `Bs. ${Number(value ?? 0).toFixed(2)}`}
+                  />
                 </PieChart>
               </ResponsiveContainer>
             ) : (
-              <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%', color: 'var(--text-secondary)' }}>No hay suficientes ventas categorizadas.</div>
+              <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%', color: 'var(--text-secondary)' }}>
+                No hay suficientes ventas categorizadas.
+              </div>
             )}
           </div>
         </div>
@@ -187,7 +250,7 @@ const SalesDashboard: React.FC = () => {
 
       <div className="glass-card animate-fade-in" style={{ padding: 0, overflow: 'hidden', animationDelay: '0.5s' }}>
         <h3 style={{ padding: '24px', borderBottom: '1px solid var(--border-color)', margin: 0 }}>Últimas Transacciones</h3>
-        
+
         {historial.length === 0 ? (
           <div style={{ padding: '60px', textAlign: 'center' }}>
             <FontAwesomeIcon icon={faBoxOpen} style={{ fontSize: '40px', color: 'var(--text-secondary)', marginBottom: '16px' }} />
@@ -206,9 +269,14 @@ const SalesDashboard: React.FC = () => {
               </thead>
               <tbody>
                 {historial.map(venta => (
-                  <tr key={venta.id_venta} style={{ borderBottom: '1px solid var(--border-color)', transition: 'background 0.2s' }} onMouseEnter={e => e.currentTarget.style.background = 'var(--surface-hover)'} onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
+                  <tr
+                    key={venta.id_venta}
+                    style={{ borderBottom: '1px solid var(--border-color)', transition: 'background 0.2s' }}
+                    onMouseEnter={e => { e.currentTarget.style.background = 'var(--surface-hover)'; }}
+                    onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; }}
+                  >
                     <td style={{ padding: '16px 24px', fontSize: '0.9rem' }}>
-                      {new Date(venta.fecha).toLocaleDateString('es-BO', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute:'2-digit' })}
+                      {new Date(venta.fecha).toLocaleDateString('es-BO', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                     </td>
                     <td style={{ padding: '16px 24px', fontWeight: 600, color: 'var(--text-primary)' }}>{venta.app_titulo}</td>
                     <td style={{ padding: '16px 24px', color: 'var(--text-secondary)' }}>{venta.comprador}</td>

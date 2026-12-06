@@ -1,23 +1,27 @@
-"""
-Script de migración: agrega la columna imagenes_urls a la tabla aplicaciones.
-"""
 import sys
-sys.path.insert(0, '.')
 
-from database import engine
+sys.path.insert(0, ".")
+
 from sqlalchemy import text
 
-migrations = [
+from database import engine
+
+MIGRATIONS = (
     "ALTER TABLE aplicaciones ADD COLUMN IF NOT EXISTS imagenes_urls TEXT;",
-]
+)
 
-with engine.connect() as conn:
-    for sql in migrations:
+
+def run_migrations() -> None:
+    for sql in MIGRATIONS:
         try:
-            conn.execute(text(sql))
+            with engine.begin() as conn:
+                conn.execute(text(sql))
             print(f"OK: {sql}")
-        except Exception as e:
-            print(f"WARN: {sql}\n   -> {e}")
-    conn.commit()
+        except Exception as exc:
+            print(f"WARN: {sql}\n   -> {exc}")
 
-print("\nMigracion de imagenes_urls completada.")
+    print("\nMigracion de imagenes_urls completada.")
+
+
+if __name__ == "__main__":
+    run_migrations()

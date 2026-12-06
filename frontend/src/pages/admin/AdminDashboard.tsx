@@ -1,37 +1,107 @@
 import React, { useState, useEffect } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import { faUsers, faBox, faDollarSign, faChartPie } from '@fortawesome/free-solid-svg-icons';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
 import { useAuth } from '../../context/AuthContext';
+import { API_URL } from '../../config/api';
 
-const API_URL = '/api';
+interface AdminStats {
+  ingresos_totales: number;
+  usuarios: {
+    total: number;
+    compradores: number;
+    vendedores: number;
+  };
+  apps: {
+    total: number;
+    activas: number;
+    en_revision: number;
+  };
+}
+
+interface ChartEntry {
+  name: string;
+  value: number;
+  color: string;
+}
+
+interface KpiItem {
+  title: string;
+  value: string | number;
+  icon: IconDefinition;
+  color: string;
+}
 
 const AdminDashboard: React.FC = () => {
   const { user } = useAuth();
-  const [stats, setStats] = useState<any>(null);
+  const [stats, setStats] = useState<AdminStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!user) return;
+    if (!user) {
+      setLoading(false);
+      return;
+    }
+
+    let isCancelled = false;
+    setLoading(true);
+    setError('');
+
     fetch(`${API_URL}/admin/stats?admin_id=${user.id}`)
-      .then(res => res.json())
-      .then(data => setStats(data))
-      .catch(console.error)
-      .finally(() => setLoading(false));
+      .then(async res => {
+        if (!res.ok) {
+          throw new Error('No se pudieron cargar las estadísticas globales.');
+        }
+        return (await res.json()) as AdminStats;
+      })
+      .then(data => {
+        if (!isCancelled) {
+          setStats(data);
+        }
+      })
+      .catch((err: unknown) => {
+        console.error(err);
+        if (!isCancelled) {
+          setStats(null);
+          setError(err instanceof Error ? err.message : 'Error al cargar las estadísticas.');
+        }
+      })
+      .finally(() => {
+        if (!isCancelled) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      isCancelled = true;
+    };
   }, [user]);
 
-  if (loading || !stats) {
+  if (loading) {
     return <div style={{ color: '#94A3B8' }}>Cargando estadísticas globales...</div>;
   }
 
-  const pieData = [
+  if (error || !stats) {
+    return <div style={{ color: '#F87171' }}>{error || 'No hay estadísticas disponibles.'}</div>;
+  }
+
+  const pieData: ChartEntry[] = [
     { name: 'Compradores', value: stats.usuarios.compradores, color: '#3B82F6' },
     { name: 'Vendedores', value: stats.usuarios.vendedores, color: '#8B5CF6' }
   ];
 
-  const appsData = [
+  const appsData: ChartEntry[] = [
     { name: 'Activas', value: stats.apps.activas, color: '#10B981' },
     { name: 'En Revisión', value: stats.apps.en_revision, color: '#F59E0B' }
+  ];
+
+  const kpiCards: KpiItem[] = [
+    { title: 'Ingresos Totales', value: `Bs. ${(stats.ingresos_totales ?? 0).toFixed(2)}`, icon: faDollarSign, color: '#10B981' },
+    { title: 'Total Usuarios', value: stats.usuarios.total, icon: faUsers, color: '#3B82F6' },
+    { title: 'Total Aplicaciones', value: stats.apps.total, icon: faBox, color: '#8B5CF6' },
+    { title: 'Tasa de Actividad', value: '85%', icon: faChartPie, color: '#F59E0B' }
   ];
 
   return (
@@ -41,15 +111,21 @@ const AdminDashboard: React.FC = () => {
         <p style={{ color: '#94A3B8', margin: 0 }}>Bienvenido al centro de mando del Marketplace.</p>
       </div>
 
-      {/* KPI Cards */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '24px', marginBottom: '32px' }}>
-        {[
-          { title: 'Ingresos Totales', value: `Bs. ${stats.ingresos_totales.toFixed(2)}`, icon: faDollarSign, color: '#10B981' },
-          { title: 'Total Usuarios', value: stats.usuarios.total, icon: faUsers, color: '#3B82F6' },
-          { title: 'Total Aplicaciones', value: stats.apps.total, icon: faBox, color: '#8B5CF6' },
-          { title: 'Tasa de Actividad', value: '85%', icon: faChartPie, color: '#F59E0B' }
-        ].map((kpi, i) => (
-          <div key={i} style={{ background: '#111827', border: '1px solid rgba(255,255,255,0.05)', borderRadius: '16px', padding: '24px', display: 'flex', alignItems: 'center', gap: '20px', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)' }}>
+        {kpiCards.map(kpi => (
+          <div
+            key={kpi.title}
+            style={{
+              background: '#111827',
+              border: '1px solid rgba(255,255,255,0.05)',
+              borderRadius: '16px',
+              padding: '24px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '20px',
+              boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)'
+            }}
+          >
             <div style={{ width: '56px', height: '56px', borderRadius: '12px', background: `${kpi.color}15`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <FontAwesomeIcon icon={kpi.icon} style={{ fontSize: '24px', color: kpi.color }} />
             </div>
@@ -61,7 +137,6 @@ const AdminDashboard: React.FC = () => {
         ))}
       </div>
 
-      {/* Gráficos */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
         <div style={{ background: '#111827', border: '1px solid rgba(255,255,255,0.05)', borderRadius: '16px', padding: '24px' }}>
           <h3 style={{ color: 'white', margin: '0 0 24px 0', fontSize: '1.1rem' }}>Distribución de Usuarios</h3>
@@ -69,17 +144,19 @@ const AdminDashboard: React.FC = () => {
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie data={pieData} cx="50%" cy="50%" innerRadius={80} outerRadius={110} paddingAngle={5} dataKey="value">
-                  {pieData.map((entry, index) => <Cell key={`cell-${index}`} fill={entry.color} />)}
+                  {pieData.map((entry, index) => (
+                    <Cell key={`cell-${index}`} fill={entry.color} />
+                  ))}
                 </Pie>
                 <Tooltip contentStyle={{ background: '#1F2937', border: 'none', borderRadius: '8px', color: 'white' }} />
               </PieChart>
             </ResponsiveContainer>
           </div>
           <div style={{ display: 'flex', justifyContent: 'center', gap: '24px' }}>
-            {pieData.map(d => (
-              <div key={d.name} style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#94A3B8', fontSize: '0.9rem' }}>
-                <div style={{ width: '12px', height: '12px', borderRadius: '4px', background: d.color }}></div>
-                {d.name} ({d.value})
+            {pieData.map(item => (
+              <div key={item.name} style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#94A3B8', fontSize: '0.9rem' }}>
+                <div style={{ width: '12px', height: '12px', borderRadius: '4px', background: item.color }}></div>
+                {item.name} ({item.value})
               </div>
             ))}
           </div>
@@ -95,7 +172,9 @@ const AdminDashboard: React.FC = () => {
                 <YAxis stroke="#64748B" axisLine={false} tickLine={false} />
                 <Tooltip cursor={{ fill: 'rgba(255,255,255,0.02)' }} contentStyle={{ background: '#1F2937', border: 'none', borderRadius: '8px', color: 'white' }} />
                 <Bar dataKey="value" radius={[6, 6, 0, 0]}>
-                  {appsData.map((entry, index) => <Cell key={`cell-${index}`} fill={entry.color} />)}
+                  {appsData.map((entry, index) => (
+                    <Cell key={`cell-${index}`} fill={entry.color} />
+                  ))}
                 </Bar>
               </BarChart>
             </ResponsiveContainer>

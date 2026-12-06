@@ -1,31 +1,91 @@
 import React, { useState, useEffect } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faSearch, faUser, faEnvelope, faCrown, faTimes, faIdCard, faPhone, faRobot, faBook, faLightbulb, faCreditCard } from '@fortawesome/free-solid-svg-icons';
+import {
+  faSearch,
+  faUser,
+  faEnvelope,
+  faCrown,
+  faTimes,
+  faIdCard,
+  faPhone,
+  faRobot,
+  faBook,
+  faLightbulb,
+  faCreditCard
+} from '@fortawesome/free-solid-svg-icons';
 import { useAuth } from '../../context/AuthContext';
+import { API_URL } from '../../config/api';
 
-const API_URL = '/api';
+interface AdminUserRecord {
+  id: number;
+  nombre: string | null;
+  correo: string | null;
+  rol: string | null;
+  plan_suscripcion: string | null;
+  fecha_registro: string | null;
+  descripcion?: string | null;
+  telefono?: string | null;
+  consultas_ia: number;
+  manuales_generados_mes: number;
+  sugerencias_precio_diarias: number;
+  stripe_customer?: string | null;
+}
+
+const formatDate = (value?: string | null): string => {
+  if (!value) return 'Sin fecha';
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? 'Sin fecha' : parsed.toLocaleDateString();
+};
 
 const AdminUsers: React.FC = () => {
   const { user } = useAuth();
-  const [users, setUsers] = useState<any[]>([]);
+  const [users, setUsers] = useState<AdminUserRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedUser, setSelectedUser] = useState<any>(null);
+  const [selectedUser, setSelectedUser] = useState<AdminUserRecord | null>(null);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user) {
+      setLoading(false);
+      return;
+    }
+
+    let isCancelled = false;
     setLoading(true);
+
     fetch(`${API_URL}/admin/usuarios?admin_id=${user.id}`)
-      .then(res => res.json())
-      .then(data => setUsers(Array.isArray(data) ? data : []))
-      .catch(console.error)
-      .finally(() => setLoading(false));
+      .then(async res => {
+        if (!res.ok) return [];
+        const data = await res.json();
+        return Array.isArray(data) ? (data as AdminUserRecord[]) : [];
+      })
+      .then(data => {
+        if (!isCancelled) {
+          setUsers(data);
+        }
+      })
+      .catch(err => {
+        console.error(err);
+        if (!isCancelled) {
+          setUsers([]);
+        }
+      })
+      .finally(() => {
+        if (!isCancelled) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      isCancelled = true;
+    };
   }, [user]);
 
-  const filteredUsers = users.filter(u => 
-    u.nombre.toLowerCase().includes(searchTerm.toLowerCase()) || 
-    u.correo.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    u.rol.toLowerCase().includes(searchTerm.toLowerCase())
+  const normalizedQuery = searchTerm.toLowerCase();
+  const filteredUsers = users.filter(record =>
+    (record.nombre || '').toLowerCase().includes(normalizedQuery) ||
+    (record.correo || '').toLowerCase().includes(normalizedQuery) ||
+    (record.rol || '').toLowerCase().includes(normalizedQuery)
   );
 
   return (
@@ -35,12 +95,12 @@ const AdminUsers: React.FC = () => {
           <h1 style={{ fontSize: '2rem', fontWeight: 800, margin: '0 0 8px 0', color: 'white' }}>Gestión de Usuarios</h1>
           <p style={{ color: '#94A3B8', margin: 0 }}>Visualiza y audita a los compradores y vendedores registrados.</p>
         </div>
-        
+
         <div style={{ position: 'relative', width: '300px' }}>
           <FontAwesomeIcon icon={faSearch} style={{ position: 'absolute', left: '16px', top: '50%', transform: 'translateY(-50%)', color: '#64748B' }} />
-          <input 
-            type="text" 
-            placeholder="Buscar por nombre, correo o rol..." 
+          <input
+            type="text"
+            placeholder="Buscar por nombre, correo o rol..."
             value={searchTerm}
             onChange={e => setSearchTerm(e.target.value)}
             style={{ width: '100%', padding: '12px 16px 12px 48px', background: '#111827', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', color: 'white', outline: 'none' }}
@@ -64,33 +124,36 @@ const AdminUsers: React.FC = () => {
             ) : filteredUsers.length === 0 ? (
               <tr><td colSpan={4} style={{ padding: '32px', textAlign: 'center', color: '#64748B' }}>No se encontraron usuarios.</td></tr>
             ) : (
-              filteredUsers.map(u => (
-                <tr 
-                  key={u.id} 
-                  onClick={() => setSelectedUser(u)}
+              filteredUsers.map(record => (
+                <tr
+                  key={record.id}
+                  onClick={() => setSelectedUser(record)}
                   style={{ borderBottom: '1px solid rgba(255,255,255,0.05)', cursor: 'pointer', transition: 'background 0.2s' }}
-                  onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.02)'}
-                  onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                  onMouseEnter={e => { e.currentTarget.style.background = 'rgba(255,255,255,0.02)'; }}
+                  onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; }}
                 >
                   <td style={{ padding: '16px 24px' }}>
                     <p style={{ margin: '0 0 4px 0', color: 'white', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <FontAwesomeIcon icon={faUser} style={{ color: '#64748B' }} /> {u.nombre}
+                      <FontAwesomeIcon icon={faUser} style={{ color: '#64748B' }} /> {record.nombre || 'Sin nombre'}
                     </p>
                     <p style={{ margin: 0, color: '#94A3B8', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <FontAwesomeIcon icon={faEnvelope} style={{ color: '#64748B' }} /> {u.correo}
+                      <FontAwesomeIcon icon={faEnvelope} style={{ color: '#64748B' }} /> {record.correo || 'Sin correo'}
                     </p>
                   </td>
                   <td style={{ padding: '16px 24px' }}>
-                    <span style={{ 
-                      padding: '4px 12px', borderRadius: '20px', fontSize: '0.75rem', fontWeight: 600,
-                      background: u.rol === 'VENDEDOR' ? 'rgba(139,92,246,0.1)' : u.rol === 'ADMIN' ? 'rgba(239,68,68,0.1)' : 'rgba(59,130,246,0.1)',
-                      color: u.rol === 'VENDEDOR' ? '#8B5CF6' : u.rol === 'ADMIN' ? '#EF4444' : '#3B82F6'
+                    <span style={{
+                      padding: '4px 12px',
+                      borderRadius: '20px',
+                      fontSize: '0.75rem',
+                      fontWeight: 600,
+                      background: record.rol === 'VENDEDOR' ? 'rgba(139,92,246,0.1)' : record.rol === 'ADMIN' ? 'rgba(239,68,68,0.1)' : 'rgba(59,130,246,0.1)',
+                      color: record.rol === 'VENDEDOR' ? '#8B5CF6' : record.rol === 'ADMIN' ? '#EF4444' : '#3B82F6'
                     }}>
-                      {u.rol}
+                      {record.rol || 'N/A'}
                     </span>
                   </td>
                   <td style={{ padding: '16px 24px' }}>
-                    {u.plan_suscripcion === 'PREMIUM' ? (
+                    {record.plan_suscripcion === 'PREMIUM' ? (
                       <span style={{ color: '#F59E0B', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>
                         <FontAwesomeIcon icon={faCrown} /> Premium
                       </span>
@@ -99,7 +162,7 @@ const AdminUsers: React.FC = () => {
                     )}
                   </td>
                   <td style={{ padding: '16px 24px', color: '#94A3B8' }}>
-                    {new Date(u.fecha_registro).toLocaleDateString()}
+                    {formatDate(record.fecha_registro)}
                   </td>
                 </tr>
               ))
@@ -108,35 +171,45 @@ const AdminUsers: React.FC = () => {
         </table>
       </div>
 
-      {/* Modal Detalles de Usuario */}
       {selectedUser && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '24px' }}>
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          background: 'rgba(0,0,0,0.7)',
+          backdropFilter: 'blur(4px)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 1000,
+          padding: '24px'
+        }}>
           <div className="animate-fade-in" style={{ background: '#111827', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '16px', width: '100%', maxWidth: '600px', overflow: 'hidden', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.5)' }}>
-            
             <div style={{ padding: '24px', borderBottom: '1px solid rgba(255,255,255,0.05)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <h3 style={{ margin: 0, color: 'white', display: 'flex', alignItems: 'center', gap: '12px', fontSize: '1.25rem' }}>
                 <FontAwesomeIcon icon={faIdCard} style={{ color: '#3B82F6' }} /> Detalles del Usuario
               </h3>
-              <button 
-                onClick={() => setSelectedUser(null)} 
+              <button
+                onClick={() => setSelectedUser(null)}
                 style={{ background: 'transparent', border: 'none', color: '#94A3B8', cursor: 'pointer', fontSize: '1.25rem' }}
-                onMouseEnter={e => e.currentTarget.style.color = 'white'}
-                onMouseLeave={e => e.currentTarget.style.color = '#94A3B8'}
+                onMouseEnter={e => { e.currentTarget.style.color = 'white'; }}
+                onMouseLeave={e => { e.currentTarget.style.color = '#94A3B8'; }}
               >
                 <FontAwesomeIcon icon={faTimes} />
               </button>
             </div>
 
             <div style={{ padding: '24px', display: 'grid', gap: '20px' }}>
-              
               <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
                 <div style={{ width: '64px', height: '64px', borderRadius: '50%', background: 'linear-gradient(135deg, #3B82F6, #8B5CF6)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '24px', color: 'white', fontWeight: 'bold' }}>
-                  {selectedUser.nombre.charAt(0).toUpperCase()}
+                  {(selectedUser.nombre || '?').charAt(0).toUpperCase()}
                 </div>
                 <div>
-                  <h2 style={{ margin: '0 0 4px 0', color: 'white', fontSize: '1.5rem' }}>{selectedUser.nombre}</h2>
+                  <h2 style={{ margin: '0 0 4px 0', color: 'white', fontSize: '1.5rem' }}>{selectedUser.nombre || 'Sin nombre'}</h2>
                   <p style={{ margin: 0, color: '#94A3B8', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <FontAwesomeIcon icon={faEnvelope} /> {selectedUser.correo}
+                    <FontAwesomeIcon icon={faEnvelope} /> {selectedUser.correo || 'Sin correo'}
                   </p>
                 </div>
               </div>
@@ -144,13 +217,13 @@ const AdminUsers: React.FC = () => {
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginTop: '8px' }}>
                 <div style={{ background: 'rgba(255,255,255,0.02)', padding: '16px', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.05)' }}>
                   <p style={{ margin: '0 0 8px 0', color: '#64748B', fontSize: '0.85rem', fontWeight: 600, textTransform: 'uppercase' }}>Rol Principal</p>
-                  <p style={{ margin: 0, color: 'white', fontWeight: 600 }}>{selectedUser.rol}</p>
+                  <p style={{ margin: 0, color: 'white', fontWeight: 600 }}>{selectedUser.rol || 'N/A'}</p>
                 </div>
                 <div style={{ background: 'rgba(255,255,255,0.02)', padding: '16px', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.05)' }}>
                   <p style={{ margin: '0 0 8px 0', color: '#64748B', fontSize: '0.85rem', fontWeight: 600, textTransform: 'uppercase' }}>Plan de Suscripción</p>
                   <p style={{ margin: 0, color: selectedUser.plan_suscripcion === 'PREMIUM' ? '#F59E0B' : 'white', fontWeight: 600 }}>
                     {selectedUser.plan_suscripcion === 'PREMIUM' && <FontAwesomeIcon icon={faCrown} style={{ marginRight: '6px' }} />}
-                    {selectedUser.plan_suscripcion}
+                    {selectedUser.plan_suscripcion || 'BASICO'}
                   </p>
                 </div>
               </div>
@@ -184,7 +257,6 @@ const AdminUsers: React.FC = () => {
                   </div>
                 )}
               </div>
-
             </div>
           </div>
         </div>

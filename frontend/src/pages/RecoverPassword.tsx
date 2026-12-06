@@ -2,32 +2,53 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
-  faStore, faArrowLeft, faCheckCircle,
-  faEnvelope, faKey, faLock, faSpinner, faEye, faEyeSlash
+  faStore,
+  faArrowLeft,
+  faCheckCircle,
+  faEnvelope,
+  faKey,
+  faLock,
+  faSpinner,
+  faEye,
+  faEyeSlash,
 } from '@fortawesome/free-solid-svg-icons';
-
-const API_URL = '/api';
+import { API_URL } from '../config/api';
 
 type Step = 'email' | 'code' | 'done';
+
+const inputIconStyle: React.CSSProperties = {
+  position: 'absolute',
+  left: '16px',
+  top: '50%',
+  transform: 'translateY(-50%)',
+  color: 'var(--text-secondary)',
+};
+
+const errorBoxStyle: React.CSSProperties = {
+  background: 'rgba(239,68,68,0.1)',
+  border: '1px solid #ef4444',
+  borderRadius: '8px',
+  padding: '12px 16px',
+  marginBottom: '20px',
+  color: '#ef4444',
+  fontSize: '0.9rem',
+};
 
 const RecoverPassword: React.FC = () => {
   const navigate = useNavigate();
   const [step, setStep] = useState<Step>('email');
 
-  // Paso 1
-  const [correo, setCorreo]         = useState('');
-  const [sending, setSending]       = useState(false);
-  const [sendError, setSendError]   = useState('');
+  const [correo, setCorreo] = useState('');
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState('');
 
-  // Paso 2
-  const [token, setToken]           = useState('');
-  const [newPass, setNewPass]       = useState('');
-  const [confirmPass, setConfirm]   = useState('');
-  const [showPass, setShowPass]     = useState(false);
-  const [resetting, setResetting]   = useState(false);
+  const [token, setToken] = useState('');
+  const [newPass, setNewPass] = useState('');
+  const [confirmPass, setConfirmPass] = useState('');
+  const [showPass, setShowPass] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [resetError, setResetError] = useState('');
 
-  // ── Paso 1: solicitar código ──────────────────────────────────────────────
   const handleRequestCode = async (e: React.FormEvent) => {
     e.preventDefault();
     setSendError('');
@@ -38,11 +59,10 @@ const RecoverPassword: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ correo }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        // En desarrollo el token viene en la respuesta para pruebas
         if (data.codigo_recuperacion) {
-          setToken(data.codigo_recuperacion); // Pre-llenamos para facilitar el demo
+          setToken(data.codigo_recuperacion);
         }
         setStep('code');
       } else {
@@ -55,12 +75,17 @@ const RecoverPassword: React.FC = () => {
     }
   };
 
-  // ── Paso 2: cambiar contraseña ────────────────────────────────────────────
   const handleReset = async (e: React.FormEvent) => {
     e.preventDefault();
     setResetError('');
-    if (newPass.length < 6) { setResetError('La contraseña debe tener al menos 6 caracteres'); return; }
-    if (newPass !== confirmPass) { setResetError('Las contraseñas no coinciden'); return; }
+    if (newPass.length < 6) {
+      setResetError('La contraseña debe tener al menos 6 caracteres');
+      return;
+    }
+    if (newPass !== confirmPass) {
+      setResetError('Las contraseñas no coinciden');
+      return;
+    }
 
     setResetting(true);
     try {
@@ -69,7 +94,7 @@ const RecoverPassword: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token, nueva_password: newPass }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
         setStep('done');
       } else {
@@ -92,7 +117,6 @@ const RecoverPassword: React.FC = () => {
             <FontAwesomeIcon icon={faStore} className="brand-icon" style={{ fontSize: '32px' }} />
           </Link>
 
-          {/* ── PASO 1: Email ── */}
           {step === 'email' && (
             <>
               <h1>Recuperar contraseña</h1>
@@ -100,23 +124,26 @@ const RecoverPassword: React.FC = () => {
             </>
           )}
 
-          {/* ── PASO 2: Código + nueva contraseña ── */}
           {step === 'code' && (
             <>
               <h1>Ingresa el código</h1>
               <p>
-                Enviamos un código de 6 dígitos a <strong>{correo}</strong>.
-                Ingrésalo junto con tu nueva contraseña.
+                Enviamos un código de 6 dígitos a <strong>{correo}</strong>. Ingrésalo junto con tu
+                nueva contraseña.
               </p>
             </>
           )}
 
-          {/* ── PASO 3: Éxito ── */}
           {step === 'done' && (
             <>
               <FontAwesomeIcon
                 icon={faCheckCircle}
-                style={{ fontSize: '52px', color: 'var(--success)', margin: '0 auto 16px', display: 'block' }}
+                style={{
+                  fontSize: '52px',
+                  color: 'var(--success)',
+                  margin: '0 auto 16px',
+                  display: 'block',
+                }}
               />
               <h1>¡Contraseña actualizada!</h1>
               <p>Ya puedes iniciar sesión con tu nueva contraseña.</p>
@@ -124,43 +151,41 @@ const RecoverPassword: React.FC = () => {
           )}
         </div>
 
-        {/* ── Formulario Paso 1 ── */}
         {step === 'email' && (
           <form onSubmit={handleRequestCode}>
-            {sendError && (
-              <div style={{
-                background: 'rgba(239,68,68,0.1)', border: '1px solid #ef4444',
-                borderRadius: '8px', padding: '12px 16px', marginBottom: '20px',
-                color: '#ef4444', fontSize: '0.9rem'
-              }}>
-                {sendError}
-              </div>
-            )}
+            {sendError && <div style={errorBoxStyle}>{sendError}</div>}
             <div className="form-group">
               <label className="form-label">Correo electrónico</label>
               <div style={{ position: 'relative' }}>
-                <FontAwesomeIcon icon={faEnvelope} style={{
-                  position: 'absolute', left: '16px', top: '50%',
-                  transform: 'translateY(-50%)', color: 'var(--text-secondary)'
-                }} />
+                <FontAwesomeIcon icon={faEnvelope} style={inputIconStyle} />
                 <input
                   id="recover-email"
-                  type="email" className="form-control" required
+                  type="email"
+                  className="form-control"
+                  required
                   placeholder="correo@ejemplo.com"
-                  value={correo} onChange={e => setCorreo(e.target.value)}
+                  value={correo}
+                  onChange={(e) => setCorreo(e.target.value)}
                   style={{ paddingLeft: '44px' }}
                 />
               </div>
             </div>
 
             <button
-              type="submit" className="btn btn-primary"
+              type="submit"
+              className="btn btn-primary"
               disabled={sending}
               style={{ width: '100%', padding: '14px', marginBottom: '16px' }}
             >
-              {sending
-                ? <><FontAwesomeIcon icon={faSpinner} spin /> Enviando...</>
-                : <><FontAwesomeIcon icon={faEnvelope} /> Enviar código</>}
+              {sending ? (
+                <>
+                  <FontAwesomeIcon icon={faSpinner} spin /> Enviando...
+                </>
+              ) : (
+                <>
+                  <FontAwesomeIcon icon={faEnvelope} /> Enviar código
+                </>
+              )}
             </button>
 
             <Link to="/login" className="btn btn-outline" style={{ width: '100%', padding: '14px' }}>
@@ -169,59 +194,67 @@ const RecoverPassword: React.FC = () => {
           </form>
         )}
 
-        {/* ── Formulario Paso 2 ── */}
         {step === 'code' && (
           <form onSubmit={handleReset}>
-            {resetError && (
-              <div style={{
-                background: 'rgba(239,68,68,0.1)', border: '1px solid #ef4444',
-                borderRadius: '8px', padding: '12px 16px', marginBottom: '20px',
-                color: '#ef4444', fontSize: '0.9rem'
-              }}>
-                {resetError}
-              </div>
-            )}
+            {resetError && <div style={errorBoxStyle}>{resetError}</div>}
 
             <div className="form-group">
               <label className="form-label">Código de recuperación (6 dígitos)</label>
               <div style={{ position: 'relative' }}>
-                <FontAwesomeIcon icon={faKey} style={{
-                  position: 'absolute', left: '16px', top: '50%',
-                  transform: 'translateY(-50%)', color: 'var(--text-secondary)'
-                }} />
+                <FontAwesomeIcon icon={faKey} style={inputIconStyle} />
                 <input
                   id="recovery-token"
-                  type="text" className="form-control" required
-                  maxLength={6} pattern="\d{6}" placeholder="123456"
-                  value={token} onChange={e => setToken(e.target.value)}
-                  style={{ paddingLeft: '44px', letterSpacing: '0.3em', textAlign: 'center', fontSize: '1.2rem' }}
+                  type="text"
+                  className="form-control"
+                  required
+                  maxLength={6}
+                  pattern="\d{6}"
+                  placeholder="123456"
+                  value={token}
+                  onChange={(e) => setToken(e.target.value)}
+                  style={{
+                    paddingLeft: '44px',
+                    letterSpacing: '0.3em',
+                    textAlign: 'center',
+                    fontSize: '1.2rem',
+                  }}
                 />
               </div>
               <p style={{ marginTop: '16px', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                Nota: Modo demo. El código se completó automáticamente. En producción llegaría al correo.
+                Nota: Modo demo. El código se completó automáticamente. En producción llegaría al
+                correo.
               </p>
             </div>
 
             <div className="form-group">
               <label className="form-label">Nueva contraseña</label>
               <div style={{ position: 'relative' }}>
-                <FontAwesomeIcon icon={faLock} style={{
-                  position: 'absolute', left: '16px', top: '50%',
-                  transform: 'translateY(-50%)', color: 'var(--text-secondary)'
-                }} />
+                <FontAwesomeIcon icon={faLock} style={inputIconStyle} />
                 <input
                   id="new-password"
                   type={showPass ? 'text' : 'password'}
-                  className="form-control" required minLength={6}
+                  className="form-control"
+                  required
+                  minLength={6}
                   placeholder="Mínimo 6 caracteres"
-                  value={newPass} onChange={e => setNewPass(e.target.value)}
+                  value={newPass}
+                  onChange={(e) => setNewPass(e.target.value)}
                   style={{ paddingLeft: '44px', paddingRight: '44px' }}
                 />
-                <button type="button" onClick={() => setShowPass(p => !p)} style={{
-                  position: 'absolute', right: '14px', top: '50%',
-                  transform: 'translateY(-50%)', background: 'none',
-                  border: 'none', color: 'var(--text-secondary)', cursor: 'pointer'
-                }}>
+                <button
+                  type="button"
+                  onClick={() => setShowPass((prev) => !prev)}
+                  style={{
+                    position: 'absolute',
+                    right: '14px',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    background: 'none',
+                    border: 'none',
+                    color: 'var(--text-secondary)',
+                    cursor: 'pointer',
+                  }}
+                >
                   <FontAwesomeIcon icon={showPass ? faEyeSlash : faEye} />
                 </button>
               </div>
@@ -230,41 +263,48 @@ const RecoverPassword: React.FC = () => {
             <div className="form-group">
               <label className="form-label">Confirmar nueva contraseña</label>
               <div style={{ position: 'relative' }}>
-                <FontAwesomeIcon icon={faLock} style={{
-                  position: 'absolute', left: '16px', top: '50%',
-                  transform: 'translateY(-50%)', color: 'var(--text-secondary)'
-                }} />
+                <FontAwesomeIcon icon={faLock} style={inputIconStyle} />
                 <input
                   id="confirm-password"
                   type={showPass ? 'text' : 'password'}
-                  className="form-control" required
+                  className="form-control"
+                  required
                   placeholder="Repite la contraseña"
-                  value={confirmPass} onChange={e => setConfirm(e.target.value)}
+                  value={confirmPass}
+                  onChange={(e) => setConfirmPass(e.target.value)}
                   style={{ paddingLeft: '44px' }}
                 />
               </div>
             </div>
 
             <button
-              type="submit" className="btn btn-primary"
+              type="submit"
+              className="btn btn-primary"
               disabled={resetting}
               style={{ width: '100%', padding: '14px', marginBottom: '16px' }}
             >
-              {resetting
-                ? <><FontAwesomeIcon icon={faSpinner} spin /> Actualizando...</>
-                : <><FontAwesomeIcon icon={faLock} /> Cambiar contraseña</>}
+              {resetting ? (
+                <>
+                  <FontAwesomeIcon icon={faSpinner} spin /> Actualizando...
+                </>
+              ) : (
+                <>
+                  <FontAwesomeIcon icon={faLock} /> Cambiar contraseña
+                </>
+              )}
             </button>
 
             <button
-              type="button" onClick={() => setStep('email')}
-              className="btn btn-outline" style={{ width: '100%', padding: '14px' }}
+              type="button"
+              onClick={() => setStep('email')}
+              className="btn btn-outline"
+              style={{ width: '100%', padding: '14px' }}
             >
               <FontAwesomeIcon icon={faArrowLeft} /> Usar otro correo
             </button>
           </form>
         )}
 
-        {/* ── Paso 3: Éxito ── */}
         {step === 'done' && (
           <div style={{ textAlign: 'center' }}>
             <button

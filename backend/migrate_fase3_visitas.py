@@ -1,28 +1,35 @@
 import sys
-sys.path.insert(0, '.')
 
-from database import engine
+sys.path.insert(0, ".")
+
 from sqlalchemy import text
 
-migrations = [
-    """
-    CREATE TABLE IF NOT EXISTS visitas_app (
-        id SERIAL PRIMARY KEY,
-        aplicacion_id INTEGER REFERENCES aplicaciones(id),
-        ip_visitante VARCHAR,
-        usuario_id INTEGER REFERENCES usuarios(id),
-        fecha TIMESTAMP WITHOUT TIME ZONE DEFAULT now()
-    );
-    """
-]
+from database import engine
 
-with engine.connect() as conn:
-    for sql in migrations:
+CREATE_VISITAS_APP_TABLE_SQL = (
+    "CREATE TABLE IF NOT EXISTS visitas_app ("
+    "id SERIAL PRIMARY KEY, "
+    "aplicacion_id INTEGER REFERENCES aplicaciones(id), "
+    "ip_visitante VARCHAR, "
+    "usuario_id INTEGER REFERENCES usuarios(id), "
+    "fecha TIMESTAMP WITHOUT TIME ZONE DEFAULT now()"
+    ");"
+)
+
+MIGRATIONS = (CREATE_VISITAS_APP_TABLE_SQL,)
+
+
+def run_migrations() -> None:
+    for sql in MIGRATIONS:
         try:
-            conn.execute(text(sql))
+            with engine.begin() as conn:
+                conn.execute(text(sql))
             print(f"OK: {sql.strip()}")
-        except Exception as e:
-            print(f"WARN: {e}")
-    conn.commit()
+        except Exception as exc:
+            print(f"WARN: {exc}")
 
-print("Migracion de VisitaApp completada.")
+    print("Migracion de VisitaApp completada.")
+
+
+if __name__ == "__main__":
+    run_migrations()

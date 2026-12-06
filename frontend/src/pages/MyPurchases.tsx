@@ -1,30 +1,39 @@
 import React, { useState, useEffect } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faDownload, faFilePdf, faCheckCircle, faSpinner, faBoxOpen, faStar, faCommentDots, faStarHalfAlt } from '@fortawesome/free-solid-svg-icons';
+import {
+  faDownload,
+  faFilePdf,
+  faCheckCircle,
+  faSpinner,
+  faBoxOpen,
+  faStar,
+  faCommentDots,
+  faStarHalfAlt
+} from '@fortawesome/free-solid-svg-icons';
 import { useAuth } from '../context/AuthContext';
+import { API_URL, resolveMediaUrl } from '../config/api';
 
-const API_URL = '/api';
+interface PurchasedApp {
+  id: number;
+  titulo: string;
+  url_codigo: string;
+  url_manual: string | null;
+}
 
 interface Compra {
   id_transaccion: number;
   monto: number;
   fecha: string;
   estado: string;
-  aplicacion: {
-    id: number;
-    titulo: string;
-    url_codigo: string;
-    url_manual: string;
-  };
+  aplicacion: PurchasedApp;
 }
 
 const MyPurchases: React.FC = () => {
   const { user } = useAuth();
   const [compras, setCompras] = useState<Compra[]>([]);
   const [loading, setLoading] = useState(true);
-  
-  // Reseñas
+
   const [reviewAppId, setReviewAppId] = useState<number | null>(null);
   const [reviewStars, setReviewStars] = useState(5);
   const [reviewText, setReviewText] = useState('');
@@ -37,27 +46,49 @@ const MyPurchases: React.FC = () => {
   const sessionId = searchParams.get('session_id');
 
   useEffect(() => {
-    if (!user) return;
-    
-    // Verificar sesión si venimos de un pago exitoso
+    if (!user || user.rol !== 'COMPRADOR') {
+      setLoading(false);
+      return;
+    }
+
+    let isCancelled = false;
+
     const verifyAndLoad = async () => {
       if (isSuccess && sessionId) {
         try {
           await fetch(`${API_URL}/stripe/verify-session/${sessionId}`, { method: 'POST' });
-        } catch (e) {
-          console.error("Error verificando sesión", e);
+        } catch (err) {
+          console.error('Error verificando sesión', err);
         }
       }
-      // Luego cargar las compras
-      fetch(`${API_URL}/dashboard/compras/${user.id}`)
-        .then(res => res.json())
-        .then(data => setCompras(Array.isArray(data) ? data : []))
-        .catch(() => setCompras([]))
-        .finally(() => setLoading(false));
+
+      try {
+        const res = await fetch(`${API_URL}/dashboard/compras/${user.id}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (!isCancelled) {
+            setCompras(Array.isArray(data) ? data : []);
+          }
+        } else if (!isCancelled) {
+          setCompras([]);
+        }
+      } catch {
+        if (!isCancelled) {
+          setCompras([]);
+        }
+      } finally {
+        if (!isCancelled) {
+          setLoading(false);
+        }
+      }
     };
 
     verifyAndLoad();
-  }, [user?.id, isSuccess, sessionId]);
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [user?.id, user?.rol, isSuccess, sessionId]);
 
   if (!user || user.rol !== 'COMPRADOR') return <Navigate to="/marketplace" />;
 
@@ -69,9 +100,9 @@ const MyPurchases: React.FC = () => {
       const res = await fetch(`${API_URL}/reviews/?app_id=${reviewAppId}&usuario_id=${user.id}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          estrellas: reviewStars, 
-          comentario: reviewText 
+        body: JSON.stringify({
+          estrellas: reviewStars,
+          comentario: reviewText
         })
       });
       const data = await res.json();
@@ -99,9 +130,15 @@ const MyPurchases: React.FC = () => {
 
       {isSuccess && (
         <div className="animate-fade-in" style={{
-          background: 'rgba(16,185,129,0.15)', border: '1px solid var(--success)',
-          borderRadius: '12px', padding: '14px 20px', marginBottom: '24px',
-          display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--success)'
+          background: 'rgba(16,185,129,0.15)',
+          border: '1px solid var(--success)',
+          borderRadius: '12px',
+          padding: '14px 20px',
+          marginBottom: '24px',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '10px',
+          color: 'var(--success)'
         }}>
           <FontAwesomeIcon icon={faCheckCircle} />
           ¡Compra realizada con éxito! Tu código fuente ya está disponible.
@@ -126,7 +163,11 @@ const MyPurchases: React.FC = () => {
         </div>
       ) : (
         compras.map(compra => (
-          <div key={compra.id_transaccion} className="glass-card animate-fade-in" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '20px' }}>
+          <div
+            key={compra.id_transaccion}
+            className="glass-card animate-fade-in"
+            style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '20px' }}
+          >
             <div>
               <h3 style={{ fontSize: '1.2rem', marginBottom: '8px' }}>{compra.aplicacion.titulo}</h3>
               <div style={{ display: 'flex', gap: '16px', color: 'var(--text-secondary)', fontSize: '0.9rem', flexWrap: 'wrap' }}>
@@ -139,12 +180,13 @@ const MyPurchases: React.FC = () => {
                 )}
               </div>
             </div>
-            
+
             <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
               {compra.estado === 'COMPLETADO' && (
-                <button 
+                <button
                   onClick={() => setReviewAppId(compra.aplicacion.id)}
-                  className="btn btn-outline" style={{ background: 'var(--surface)', borderColor: '#fbbf24', color: '#fbbf24' }}
+                  className="btn btn-outline"
+                  style={{ background: 'var(--surface)', borderColor: '#fbbf24', color: '#fbbf24' }}
                 >
                   <FontAwesomeIcon icon={faStar} /> Dejar Reseña
                 </button>
@@ -152,9 +194,9 @@ const MyPurchases: React.FC = () => {
               <Link to={`/app/${compra.aplicacion.id}`} className="btn btn-outline" style={{ background: 'var(--surface)' }}>
                 <FontAwesomeIcon icon={faFilePdf} /> Ver Detalles
               </Link>
-              <a 
-                href={`${compra.aplicacion.url_codigo}`} 
-                download 
+              <a
+                href={resolveMediaUrl(compra.aplicacion.url_codigo)}
+                download
                 className="btn btn-primary"
               >
                 <FontAwesomeIcon icon={faDownload} /> Descargar Código
@@ -164,39 +206,50 @@ const MyPurchases: React.FC = () => {
         ))
       )}
 
-      {/* Modal de Reseña */}
       {reviewAppId !== null && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '24px' }}>
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          background: 'rgba(0,0,0,0.6)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 1000,
+          padding: '24px'
+        }}>
           <div className="glass-card" style={{ width: '100%', maxWidth: '500px', padding: '32px' }}>
             <h3 style={{ marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <FontAwesomeIcon icon={faCommentDots} /> Califica la aplicación
             </h3>
-            
+
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '24px' }}>
               <div style={{ display: 'flex', gap: '8px', fontSize: '24px', alignItems: 'center' }}>
                 <span style={{ fontWeight: 'bold', color: '#fbbf24', minWidth: '40px' }}>{reviewStars.toFixed(1)}</span>
                 {[1, 2, 3, 4, 5].map(star => (
-                  <FontAwesomeIcon 
-                    key={star} 
-                    icon={star <= reviewStars ? faStar : (star - 0.5 === reviewStars ? faStarHalfAlt : faStar)} 
+                  <FontAwesomeIcon
+                    key={star}
+                    icon={star <= reviewStars ? faStar : (star - 0.5 === reviewStars ? faStarHalfAlt : faStar)}
                     style={{ color: star <= Math.ceil(reviewStars) ? '#fbbf24' : 'var(--border-color)', transition: 'color 0.2s' }}
                   />
                 ))}
               </div>
-              <input 
-                type="range" 
-                min="1" 
-                max="5" 
-                step="0.5" 
-                value={reviewStars} 
+              <input
+                type="range"
+                min="1"
+                max="5"
+                step="0.5"
+                value={reviewStars}
                 onChange={e => setReviewStars(parseFloat(e.target.value))}
                 style={{ width: '100%', cursor: 'pointer', accentColor: '#fbbf24' }}
               />
             </div>
 
-            <textarea 
-              className="form-control" 
-              rows={4} 
+            <textarea
+              className="form-control"
+              rows={4}
               placeholder="¿Qué te pareció el código? ¿Fue fácil de implementar?"
               value={reviewText}
               onChange={(e) => setReviewText(e.target.value)}

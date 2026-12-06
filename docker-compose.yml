@@ -1,7 +1,6 @@
 version: '3.8'
 
 services:
-  # Base de Datos Relacional (PostgreSQL)
   db:
     image: postgres:15-alpine
     container_name: nexusapp_db
@@ -17,7 +16,6 @@ services:
     networks:
       - nexusapp_network
 
-  # Servidor Backend (FastAPI)
   backend:
     build:
       context: ./backend
@@ -27,7 +25,6 @@ services:
     depends_on:
       - db
     environment:
-      # Enlazamos la base de datos al contenedor "db" por su nombre DNS interno de Docker
       DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-68867805}@db:5432/${POSTGRES_DB:-marketplace_db}
       GROQ_API_KEY: ${GROQ_API_KEY}
       GROQ_MODEL: ${GROQ_MODEL:-llama-3.3-70b-versatile}
@@ -42,7 +39,6 @@ services:
     networks:
       - nexusapp_network
 
-  # Servidor Frontend (Nginx + React SPA)
   frontend:
     build:
       context: ./frontend

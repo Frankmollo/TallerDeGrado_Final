@@ -1,30 +1,62 @@
-from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File
-from sqlalchemy.orm import Session
-import models, schemas
-from database import get_db
-import bcrypt
-import secrets
-import os
-import shutil
 from datetime import datetime, timedelta
+import os
+import secrets
+import shutil
+from typing import Optional
+
+import bcrypt
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from sqlalchemy.orm import Session
+
+from database import get_db
+import models
+import schemas
 
 router = APIRouter(prefix="/api/auth", tags=["Autenticación y Usuarios"])
 
-# ─── Seguridad de Contraseñas (bcrypt directo, sin passlib) ───────────────────
+AVATARS_DIR = "uploads/avatars"
+ALLOWED_AVATAR_CONTENT_TYPES = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/gif": "gif",
+    "image/webp": "webp",
+}
+ALLOWED_AVATAR_EXTENSIONS = {"jpg", "jpeg", "png", "gif", "webp"}
+RESET_TOKEN_EXPIRY_MINUTES = 15
+BCRYPT_MAX_BYTES = 72
+
+
 def hash_password(password: str) -> str:
-    """bcrypt trunca a 72 bytes por diseño — usamos los primeros 72."""
-    pwd_bytes = password[:72].encode("utf-8")
-    return bcrypt.hashpw(pwd_bytes, bcrypt.gensalt()).decode("utf-8")
+    password_bytes = password.encode("utf-8")[:BCRYPT_MAX_BYTES]
+    return bcrypt.hashpw(password_bytes, bcrypt.gensalt()).decode("utf-8")
+
 
 def verify_password(plain: str, hashed: str) -> bool:
-    pwd_bytes = plain[:72].encode("utf-8")
+    password_bytes = plain.encode("utf-8")[:BCRYPT_MAX_BYTES]
     hashed_bytes = hashed.encode("utf-8")
-    return bcrypt.checkpw(pwd_bytes, hashed_bytes)
+    return bcrypt.checkpw(password_bytes, hashed_bytes)
 
-# ─── CU1 – Registrarse ────────────────────────────────────────────────────────
+
+def _get_user_or_404(db: Session, user_id: int) -> models.Usuario:
+    db_user = db.query(models.Usuario).filter(models.Usuario.id == user_id).first()
+    if not db_user:
+        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+    return db_user
+
+
+def _extract_safe_avatar_extension(filename: Optional[str], content_type: Optional[str]) -> str:
+    fallback_ext = ALLOWED_AVATAR_CONTENT_TYPES.get(content_type or "", "jpg")
+    if not filename:
+        return fallback_ext
+    safe_name = os.path.basename(filename)
+    if "." not in safe_name:
+        return fallback_ext
+    ext = safe_name.rsplit(".", 1)[-1].lower()
+    return ext if ext in ALLOWED_AVATAR_EXTENSIONS else fallback_ext
+
+
 @router.post("/register", response_model=schemas.UserResponse, status_code=201)
 def register_user(user: schemas.UserCreate, db: Session = Depends(get_db)):
-    """CU1 – Registrarse"""
     if db.query(models.Usuario).filter(models.Usuario.correo == user.correo).first():
         raise HTTPException(status_code=400, detail="El correo ya está registrado")
 
@@ -32,57 +64,49 @@ def register_user(user: schemas.UserCreate, db: Session = Depends(get_db)):
         nombre=user.nombre,
         correo=user.correo,
         password_hash=hash_password(user.password),
-        rol=user.rol
+        rol=user.rol,
     )
     db.add(new_user)
     db.commit()
     db.refresh(new_user)
     return new_user
 
-# ─── CU2 – Inicio de sesión ───────────────────────────────────────────────────
+
 @router.post("/login", response_model=schemas.UserResponse)
 def login_user(user: schemas.UserLogin, db: Session = Depends(get_db)):
-    """CU2 – Inicio de sesión"""
     db_user = db.query(models.Usuario).filter(models.Usuario.correo == user.correo).first()
     if not db_user or not verify_password(user.password, db_user.password_hash):
         raise HTTPException(status_code=401, detail="Correo o contraseña incorrectos")
     return db_user
 
-# ─── CU4 – Recuperar Contraseña (paso 1: solicitar token) ─────────────────────
+
 @router.post("/forgot-password")
 def forgot_password(request: schemas.ForgotPasswordRequest, db: Session = Depends(get_db)):
-    """CU4 – Solicitar recuperación. Genera un token de 6 dígitos con validez de 15 min."""
     db_user = db.query(models.Usuario).filter(models.Usuario.correo == request.correo).first()
-
-    # Siempre responder igual para no revelar si el correo existe
     if not db_user:
         return {"message": "Si el correo existe, recibirás un código de recuperación."}
 
-    # Generar token de 6 dígitos
-    token = str(secrets.randbelow(900000) + 100000)  # 100000–999999
+    token = str(secrets.randbelow(900000) + 100000)
     db_user.reset_token = token
-    db_user.reset_token_expiry = datetime.utcnow() + timedelta(minutes=15)
+    db_user.reset_token_expiry = datetime.utcnow() + timedelta(minutes=RESET_TOKEN_EXPIRY_MINUTES)
     db.commit()
 
-    # En producción: enviar email. En desarrollo: devolver el token para pruebas.
     return {
         "message": "Código de recuperación generado correctamente.",
-        "codigo_recuperacion": token,  # Solo visible en desarrollo
-        "expira_en": "15 minutos"
+        "codigo_recuperacion": token,
+        "expira_en": "15 minutos",
     }
 
-# ─── CU4 – Recuperar Contraseña (paso 2: cambiar contraseña) ─────────────────
+
 @router.post("/reset-password")
 def reset_password(request: schemas.ResetPasswordRequest, db: Session = Depends(get_db)):
-    """CU4 – Validar token y establecer nueva contraseña."""
     db_user = db.query(models.Usuario).filter(
         models.Usuario.reset_token == request.token
     ).first()
-
     if not db_user:
         raise HTTPException(status_code=400, detail="Código de recuperación inválido.")
 
-    if db_user.reset_token_expiry < datetime.utcnow():
+    if db_user.reset_token_expiry is None or db_user.reset_token_expiry < datetime.utcnow():
         raise HTTPException(status_code=400, detail="El código ha expirado. Solicita uno nuevo.")
 
     db_user.password_hash = hash_password(request.nueva_password)
@@ -92,22 +116,19 @@ def reset_password(request: schemas.ResetPasswordRequest, db: Session = Depends(
 
     return {"message": "¡Contraseña actualizada! Ya puedes iniciar sesión."}
 
-# ─── CU5 – Ver y Editar Perfil (datos) ───────────────────────────────────────
+
 @router.put("/profile/{user_id}", response_model=schemas.UserResponse)
 def update_profile(user_id: int, user_update: schemas.UserUpdate, db: Session = Depends(get_db)):
-    """CU5 – Editar nombre, correo, teléfono y descripción."""
-    db_user = db.query(models.Usuario).filter(models.Usuario.id == user_id).first()
-    if not db_user:
-        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+    db_user = _get_user_or_404(db, user_id)
 
     if user_update.nombre is not None:
         db_user.nombre = user_update.nombre
     if user_update.correo is not None:
-        conflict = db.query(models.Usuario).filter(
+        email_conflict = db.query(models.Usuario).filter(
             models.Usuario.correo == user_update.correo,
-            models.Usuario.id != user_id
+            models.Usuario.id != user_id,
         ).first()
-        if conflict:
+        if email_conflict:
             raise HTTPException(status_code=400, detail="El correo ya está en uso por otra cuenta")
         db_user.correo = user_update.correo
     if user_update.telefono is not None:
@@ -119,23 +140,22 @@ def update_profile(user_id: int, user_update: schemas.UserUpdate, db: Session = 
     db.refresh(db_user)
     return db_user
 
-# ─── CU5 – Subir foto de perfil ──────────────────────────────────────────────
-@router.post("/profile/{user_id}/photo", response_model=schemas.UserResponse)
-async def upload_profile_photo(user_id: int, foto: UploadFile = File(...), db: Session = Depends(get_db)):
-    """CU5 – Subir foto de perfil."""
-    db_user = db.query(models.Usuario).filter(models.Usuario.id == user_id).first()
-    if not db_user:
-        raise HTTPException(status_code=404, detail="Usuario no encontrado")
 
-    # Validar tipo de archivo
-    allowed = {"image/jpeg", "image/png", "image/gif", "image/webp"}
-    if foto.content_type not in allowed:
+@router.post("/profile/{user_id}/photo", response_model=schemas.UserResponse)
+async def upload_profile_photo(
+    user_id: int,
+    foto: UploadFile = File(...),
+    db: Session = Depends(get_db),
+):
+    db_user = _get_user_or_404(db, user_id)
+
+    if foto.content_type not in ALLOWED_AVATAR_CONTENT_TYPES:
         raise HTTPException(status_code=400, detail="Solo se permiten imágenes JPG, PNG, GIF o WEBP")
 
-    os.makedirs("uploads/avatars", exist_ok=True)
-    ext = foto.filename.split(".")[-1] if "." in foto.filename else "jpg"
+    os.makedirs(AVATARS_DIR, exist_ok=True)
+    ext = _extract_safe_avatar_extension(foto.filename, foto.content_type)
     filename = f"avatar_{user_id}.{ext}"
-    file_path = f"uploads/avatars/{filename}"
+    file_path = os.path.join(AVATARS_DIR, filename)
 
     with open(file_path, "wb") as buffer:
         shutil.copyfileobj(foto.file, buffer)
@@ -145,10 +165,7 @@ async def upload_profile_photo(user_id: int, foto: UploadFile = File(...), db: S
     db.refresh(db_user)
     return db_user
 
-# ─── Obtener perfil por ID ────────────────────────────────────────────────────
+
 @router.get("/profile/{user_id}", response_model=schemas.UserResponse)
 def get_profile(user_id: int, db: Session = Depends(get_db)):
-    db_user = db.query(models.Usuario).filter(models.Usuario.id == user_id).first()
-    if not db_user:
-        raise HTTPException(status_code=404, detail="Usuario no encontrado")
-    return db_user
+    return _get_user_or_404(db, user_id)

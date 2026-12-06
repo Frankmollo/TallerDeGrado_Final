@@ -1,15 +1,12 @@
-"""
-Script para limpiar TODOS los datos de la base de datos.
-Las tablas se conservan, solo se eliminan los registros.
-"""
 import sys
-sys.path.insert(0, '.')
 
-from database import engine
+sys.path.insert(0, ".")
+
 from sqlalchemy import text
 
-# Orden correcto para respetar las foreign keys
-tablas = [
+from database import engine
+
+TABLES_TO_TRUNCATE = (
     "historial_consultas",
     "notificaciones",
     "vectores_aplicacion",
@@ -18,14 +15,19 @@ tablas = [
     "aplicaciones",
     "categorias",
     "usuarios",
-]
+)
 
-with engine.connect() as conn:
-    conn.execute(text("SET session_replication_role = 'replica';"))  # Desactiva FK checks
-    for tabla in tablas:
-        conn.execute(text(f"TRUNCATE TABLE {tabla} RESTART IDENTITY CASCADE;"))
-        print(f"Limpiada: {tabla}")
-    conn.execute(text("SET session_replication_role = 'origin';"))  # Reactiva FK checks
-    conn.commit()
 
-print("\nBase de datos limpia. Todas las tablas vacias.")
+def reset_database() -> None:
+    with engine.begin() as conn:
+        conn.execute(text("SET LOCAL session_replication_role = 'replica';"))
+        for tabla in TABLES_TO_TRUNCATE:
+            conn.execute(text(f"TRUNCATE TABLE {tabla} RESTART IDENTITY CASCADE;"))
+            print(f"Limpiada: {tabla}")
+        conn.execute(text("SET LOCAL session_replication_role = 'origin';"))
+
+    print("\nBase de datos limpia. Todas las tablas vacias.")
+
+
+if __name__ == "__main__":
+    reset_database()
