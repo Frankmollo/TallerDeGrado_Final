@@ -4,22 +4,9 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 import models
-from routers.auth import hash_password
+from services.security_service import require_admin
 
 router = APIRouter(prefix="/api/admin", tags=["Administración"])
-
-DEFAULT_ADMIN_EMAIL = "admin@nexusapp.com"
-DEFAULT_ADMIN_PASSWORD = "admin123"
-
-
-def verify_admin(admin_id: int, db: Session) -> models.Usuario:
-    admin = db.query(models.Usuario).filter(models.Usuario.id == admin_id).first()
-    if not admin or admin.rol != models.RolUsuario.ADMIN.value:
-        raise HTTPException(
-            status_code=403,
-            detail="Acceso denegado. Se requiere rol de Administrador.",
-        )
-    return admin
 
 
 def _serialize_admin_user(usuario: models.Usuario) -> dict:
@@ -54,9 +41,10 @@ def _serialize_admin_report(reporte: models.Reporte) -> dict:
 
 
 @router.get("/stats")
-def get_dashboard_stats(admin_id: int, db: Session = Depends(get_db)):
-    verify_admin(admin_id, db)
-
+def get_dashboard_stats(
+    db: Session = Depends(get_db),
+    _: models.Usuario = Depends(require_admin),
+):
     total_usuarios = db.query(models.Usuario).count()
     total_vendedores = db.query(models.Usuario).filter(
         models.Usuario.rol == models.RolUsuario.VENDEDOR.value
@@ -96,21 +84,28 @@ def get_dashboard_stats(admin_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/apps")
-def get_all_apps(admin_id: int, db: Session = Depends(get_db)):
-    verify_admin(admin_id, db)
+def get_all_apps(
+    db: Session = Depends(get_db),
+    _: models.Usuario = Depends(require_admin),
+):
     return db.query(models.Aplicacion).order_by(models.Aplicacion.fecha_publicacion.desc()).all()
 
 
 @router.get("/usuarios")
-def get_all_users(admin_id: int, db: Session = Depends(get_db)):
-    verify_admin(admin_id, db)
+def get_all_users(
+    db: Session = Depends(get_db),
+    _: models.Usuario = Depends(require_admin),
+):
     usuarios = db.query(models.Usuario).order_by(models.Usuario.id.desc()).all()
     return [_serialize_admin_user(usuario) for usuario in usuarios]
 
 
 @router.put("/apps/{app_id}/sello")
-def toggle_sello_calidad(app_id: int, admin_id: int, db: Session = Depends(get_db)):
-    verify_admin(admin_id, db)
+def toggle_sello_calidad(
+    app_id: int,
+    db: Session = Depends(get_db),
+    _: models.Usuario = Depends(require_admin),
+):
     app = db.query(models.Aplicacion).filter(models.Aplicacion.id == app_id).first()
     if not app:
         raise HTTPException(status_code=404, detail="App no encontrada")
@@ -122,15 +117,21 @@ def toggle_sello_calidad(app_id: int, admin_id: int, db: Session = Depends(get_d
 
 
 @router.get("/reportes")
-def get_all_reports(admin_id: int, db: Session = Depends(get_db)):
-    verify_admin(admin_id, db)
+def get_all_reports(
+    db: Session = Depends(get_db),
+    _: models.Usuario = Depends(require_admin),
+):
     reportes = db.query(models.Reporte).order_by(models.Reporte.fecha_creacion.desc()).all()
     return [_serialize_admin_report(reporte) for reporte in reportes]
 
 
 @router.put("/reportes/{reporte_id}/estado")
-def update_report_status(reporte_id: int, estado: str, admin_id: int, db: Session = Depends(get_db)):
-    verify_admin(admin_id, db)
+def update_report_status(
+    reporte_id: int,
+    estado: str,
+    db: Session = Depends(get_db),
+    _: models.Usuario = Depends(require_admin),
+):
     reporte = db.query(models.Reporte).filter(models.Reporte.id == reporte_id).first()
     if not reporte:
         raise HTTPException(status_code=404, detail="Reporte no encontrado")
@@ -138,24 +139,3 @@ def update_report_status(reporte_id: int, estado: str, admin_id: int, db: Sessio
     reporte.estado = estado
     db.commit()
     return {"message": "Estado del reporte actualizado", "estado": estado}
-
-
-@router.post("/init-admin")
-def init_admin(db: Session = Depends(get_db)):
-    admin = db.query(models.Usuario).filter(models.Usuario.correo == DEFAULT_ADMIN_EMAIL).first()
-    if admin:
-        return {"message": "Admin ya existe", "email": admin.correo}
-
-    new_admin = models.Usuario(
-        nombre="Super Admin",
-        correo=DEFAULT_ADMIN_EMAIL,
-        password_hash=hash_password(DEFAULT_ADMIN_PASSWORD),
-        rol=models.RolUsuario.ADMIN.value,
-    )
-    db.add(new_admin)
-    db.commit()
-    return {
-        "message": "Admin creado exitosamente",
-        "email": DEFAULT_ADMIN_EMAIL,
-        "password": DEFAULT_ADMIN_PASSWORD,
-    }

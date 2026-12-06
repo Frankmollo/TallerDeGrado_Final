@@ -3,7 +3,7 @@ import { Navigate } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faDollarSign, faShoppingCart, faChartLine, faSpinner, faBoxOpen } from '@fortawesome/free-solid-svg-icons';
 import { useAuth } from '../context/AuthContext';
-import { API_URL } from '../config/api';
+import { API_URL, apiFetch } from '../config/api';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
 
 interface Venta {
@@ -61,8 +61,8 @@ const SalesDashboard: React.FC = () => {
     const loadDashboard = async () => {
       try {
         const [ventasRes, metricasRes] = await Promise.all([
-          fetch(`${API_URL}/dashboard/ventas/${user.id}`),
-          fetch(`${API_URL}/dashboard/metricas/${user.id}`)
+          apiFetch(`${API_URL}/dashboard/ventas/${user.id}`),
+          apiFetch(`${API_URL}/dashboard/metricas/${user.id}`)
         ]);
 
         const ventasData: DashboardData | null = ventasRes.ok ? await ventasRes.json() : null;

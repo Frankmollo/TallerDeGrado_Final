@@ -5,11 +5,17 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 import models
+from services.security_service import (
+    ensure_owner_or_admin,
+    get_current_user,
+    require_seller,
+)
 
 router = APIRouter(prefix="/api/dashboard", tags=["Dashboard (Compras y Ventas)"])
 
 
 def _serialize_purchase(transaccion: models.Transaccion) -> dict:
+    download_endpoint = f"/api/apps/{transaccion.aplicacion.id}/download"
     return {
         "id_transaccion": transaccion.id,
         "monto": float(transaccion.monto_pagado),
@@ -18,7 +24,8 @@ def _serialize_purchase(transaccion: models.Transaccion) -> dict:
         "aplicacion": {
             "id": transaccion.aplicacion.id,
             "titulo": transaccion.aplicacion.titulo,
-            "url_codigo": transaccion.aplicacion.url_codigo,
+            "url_codigo": download_endpoint if transaccion.aplicacion.url_codigo else None,
+            "download_url": download_endpoint,
             "url_manual": transaccion.aplicacion.url_manual,
         },
     }
@@ -84,9 +91,15 @@ def _build_sales_by_category(ventas: list) -> list:
 
 
 @router.get("/compras/{comprador_id}")
-def ver_mis_compras(comprador_id: int, db: Session = Depends(get_db)):
+def ver_mis_compras(
+    comprador_id: int,
+    current_user: models.Usuario = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    ensure_owner_or_admin(current_user, comprador_id)
     transacciones = db.query(models.Transaccion).filter(
-        models.Transaccion.comprador_id == comprador_id
+        models.Transaccion.comprador_id == comprador_id,
+        models.Transaccion.estado_pago == models.EstadoPago.COMPLETADO.value,
     ).all()
     compras = []
     for transaccion in transacciones:
@@ -97,7 +110,12 @@ def ver_mis_compras(comprador_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/ventas/{vendedor_id}")
-def ver_mis_ventas(vendedor_id: int, db: Session = Depends(get_db)):
+def ver_mis_ventas(
+    vendedor_id: int,
+    current_user: models.Usuario = Depends(require_seller),
+    db: Session = Depends(get_db),
+):
+    ensure_owner_or_admin(current_user, vendedor_id)
     aplicaciones = db.query(models.Aplicacion).filter(
         models.Aplicacion.vendedor_id == vendedor_id
     ).all()
@@ -123,7 +141,12 @@ def ver_mis_ventas(vendedor_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/metricas/{vendedor_id}")
-def metricas_avanzadas(vendedor_id: int, db: Session = Depends(get_db)):
+def metricas_avanzadas(
+    vendedor_id: int,
+    current_user: models.Usuario = Depends(require_seller),
+    db: Session = Depends(get_db),
+):
+    ensure_owner_or_admin(current_user, vendedor_id)
     aplicaciones = db.query(models.Aplicacion).filter(
         models.Aplicacion.vendedor_id == vendedor_id
     ).all()

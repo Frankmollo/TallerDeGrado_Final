@@ -13,7 +13,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons';
 import { useNavigate, Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { API_URL } from '../config/api';
+import { API_URL, apiFetch } from '../config/api';
 
 interface Categoria {
   id: number;
@@ -148,7 +148,7 @@ const UploadApp: React.FC = () => {
         form.append('codigo_zip', zipFile);
       }
 
-      const res = await fetch(`${API_URL}/ai/suggest-price`, {
+      const res = await apiFetch(`${API_URL}/ai/suggest-price`, {
         method: 'POST',
         body: form
       });
@@ -208,7 +208,7 @@ const UploadApp: React.FC = () => {
     }, 400);
 
     try {
-      const res = await fetch(`${API_URL}/apps/`, { method: 'POST', body: form });
+      const res = await apiFetch(`${API_URL}/apps/`, { method: 'POST', body: form });
       clearProgressInterval();
       setProgress(100);
 

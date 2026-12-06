@@ -20,7 +20,7 @@ import {
   faCloudUploadAlt
 } from '@fortawesome/free-solid-svg-icons';
 import { useAuth } from '../context/AuthContext';
-import { API_URL } from '../config/api';
+import { API_URL, apiFetch } from '../config/api';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
@@ -135,7 +135,7 @@ const Portfolio: React.FC = () => {
     }
 
     try {
-      const res = await fetch(`${API_URL}/apps/portfolio/${user.id}`);
+      const res = await apiFetch(`${API_URL}/apps/portfolio/${user.id}`);
       if (res.ok) {
         const data = await res.json();
         setApps(Array.isArray(data) ? data : []);
@@ -179,7 +179,7 @@ const Portfolio: React.FC = () => {
 
     setSaving(true);
     try {
-      const res = await fetch(`${API_URL}/apps/${editApp.id}?seller_id=${user.id}`, {
+      const res = await apiFetch(`${API_URL}/apps/${editApp.id}?seller_id=${user.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -206,7 +206,7 @@ const Portfolio: React.FC = () => {
 
   const handleToggle = async (app: PortfolioApp) => {
     try {
-      const res = await fetch(`${API_URL}/apps/${app.id}/toggle?seller_id=${user.id}`, {
+      const res = await apiFetch(`${API_URL}/apps/${app.id}/toggle?seller_id=${user.id}`, {
         method: 'PATCH'
       });
       if (res.ok) {
@@ -225,7 +225,7 @@ const Portfolio: React.FC = () => {
     if (!deleteApp) return;
     setDeleting(true);
     try {
-      const res = await fetch(`${API_URL}/apps/${deleteApp.id}?seller_id=${user.id}`, {
+      const res = await apiFetch(`${API_URL}/apps/${deleteApp.id}?seller_id=${user.id}`, {
         method: 'DELETE'
       });
       if (res.ok) {
@@ -248,7 +248,7 @@ const Portfolio: React.FC = () => {
     if (!aiModalApp) return;
     setAnalyzingQuality(true);
     try {
-      const res = await fetch(`${API_URL}/ai/analyze-quality/${aiModalApp.id}`, {
+      const res = await apiFetch(`${API_URL}/ai/analyze-quality/${aiModalApp.id}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ usuario_id: user.id })
@@ -272,7 +272,7 @@ const Portfolio: React.FC = () => {
     if (!aiModalApp) return;
     setGeneratingManual(true);
     try {
-      const res = await fetch(`${API_URL}/ai/generate-manual/${aiModalApp.id}`, {
+      const res = await apiFetch(`${API_URL}/ai/generate-manual/${aiModalApp.id}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ usuario_id: user.id })
@@ -296,7 +296,7 @@ const Portfolio: React.FC = () => {
     if (!aiModalApp) return;
     setSavingManual(true);
     try {
-      const res = await fetch(`${API_URL}/apps/${aiModalApp.id}?seller_id=${user.id}`, {
+      const res = await apiFetch(`${API_URL}/apps/${aiModalApp.id}?seller_id=${user.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ manual_markdown: manualText })
@@ -324,7 +324,7 @@ const Portfolio: React.FC = () => {
       formData.append('seller_id', user.id.toString());
       formData.append('codigo_zip', updateFile);
 
-      const res = await fetch(`${API_URL}/apps/${updateApp.id}/update-zip`, {
+      const res = await apiFetch(`${API_URL}/apps/${updateApp.id}/update-zip`, {
         method: 'POST',
         body: formData
       });

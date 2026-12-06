@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useAuth, type User } from '../context/AuthContext';
-import { API_BASE, API_URL } from '../config/api';
+import { API_BASE, API_URL, apiFetch } from '../config/api';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
@@ -64,24 +64,53 @@ const Profile: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
 
-  const isPremiumSuccess = new URLSearchParams(location.search).get('premium') === 'true';
+  const searchParams = new URLSearchParams(location.search);
+  const isPremiumSuccess = searchParams.get('premium') === 'true';
+  const sessionId = searchParams.get('session_id');
+  const isSimulatedUpgrade = searchParams.get('simulated') === 'true';
 
   useEffect(() => {
+    if (!isPremiumSuccess || !user || user.plan_suscripcion === 'PREMIUM') {
+      return;
+    }
+
+    let cancelled = false;
+
     const upgradeUser = async () => {
-      if (isPremiumSuccess && user && user.plan_suscripcion !== 'PREMIUM') {
-        try {
-          const res = await fetch(`${API_URL}/stripe/simulate-upgrade/${user.id}`, { method: 'POST' });
-          if (res.ok) {
+      try {
+        if (sessionId) {
+          const verifyRes = await apiFetch(`${API_URL}/stripe/verify-session/${sessionId}`, {
+            method: 'POST'
+          });
+          if (!verifyRes.ok || cancelled) {
+            return;
+          }
+          const meRes = await apiFetch(`${API_URL}/auth/me`);
+          if (meRes.ok && !cancelled) {
+            const freshUser = (await meRes.json()) as User;
+            updateLocalUser(freshUser);
+            navigate('/perfil', { replace: true });
+          }
+        } else if (isSimulatedUpgrade) {
+          const res = await apiFetch(`${API_URL}/stripe/simulate-upgrade/${user.id}`, {
+            method: 'POST'
+          });
+          if (res.ok && !cancelled) {
             updateLocalUser({ plan_suscripcion: 'PREMIUM' });
             navigate('/perfil', { replace: true });
           }
-        } catch (err) {
-          console.error(err);
         }
+      } catch (err) {
+        console.error(err);
       }
     };
-    upgradeUser();
-  }, [isPremiumSuccess, user, updateLocalUser, navigate]);
+
+    void upgradeUser();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isPremiumSuccess, sessionId, isSimulatedUpgrade, user, updateLocalUser, navigate]);
 
   if (!user) return <Navigate to="/login" />;
 
@@ -135,7 +164,7 @@ const Profile: React.FC = () => {
     setError('');
     setManagingBilling(true);
     try {
-      const res = await fetch(`${API_URL}/stripe/create-portal-session`, {
+      const res = await apiFetch(`${API_URL}/stripe/create-portal-session`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ usuario_id: user.id })
@@ -157,7 +186,7 @@ const Profile: React.FC = () => {
     setError('');
     setLoadingPremium(true);
     try {
-      const res = await fetch(`${API_URL}/stripe/create-subscription-session?usuario_id=${user.id}`, {
+      const res = await apiFetch(`${API_URL}/stripe/create-subscription-session?usuario_id=${user.id}`, {
         method: 'POST'
       });
       const data = await res.json();

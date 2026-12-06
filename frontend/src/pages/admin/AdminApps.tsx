@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faSearch, faShieldHalved } from '@fortawesome/free-solid-svg-icons';
 import { useAuth } from '../../context/AuthContext';
-import { API_URL } from '../../config/api';
+import { API_URL, apiFetch } from '../../config/api';
 
 interface AdminAppItem {
   id: number;
@@ -32,7 +32,7 @@ const AdminApps: React.FC = () => {
     }
 
     setLoading(true);
-    fetch(`${API_URL}/admin/apps?admin_id=${user.id}`)
+    apiFetch(`${API_URL}/admin/apps`)
       .then(async res => {
         if (!res.ok) return [];
         const data = await res.json();
@@ -56,7 +56,7 @@ const AdminApps: React.FC = () => {
     if (!window.confirm(`¿Estás seguro de que deseas ${action} el Sello de Calidad a esta aplicación?`)) return;
 
     try {
-      const res = await fetch(`${API_URL}/admin/apps/${appId}/sello?admin_id=${user.id}`, { method: 'PUT' });
+      const res = await apiFetch(`${API_URL}/admin/apps/${appId}/sello`, { method: 'PUT' });
       if (res.ok) {
         fetchApps();
       }

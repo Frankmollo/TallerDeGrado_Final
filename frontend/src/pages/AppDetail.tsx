@@ -25,7 +25,7 @@ import {
   faStarHalfAlt
 } from '@fortawesome/free-solid-svg-icons';
 import { useAuth } from '../context/AuthContext';
-import { API_URL, resolveMediaUrl } from '../config/api';
+import { API_URL, apiFetch, resolveMediaUrl } from '../config/api';
 import AIChatbot from '../components/AIChatbot';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -78,7 +78,7 @@ const parseTechnologies = (tecnologia?: string | null): string[] =>
     .filter(Boolean);
 
 const trackBuyerAction = (userId: number, appId: number, actionType: string): void => {
-  fetch(`${API_URL}/ai/track`, {
+  apiFetch(`${API_URL}/ai/track`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ usuario_id: userId, app_id: appId, tipo_accion: actionType })
@@ -122,7 +122,7 @@ const AppDetail: React.FC = () => {
     const fetchData = async () => {
       try {
         const url = user ? `${API_URL}/apps/${id}?usuario_id=${user.id}` : `${API_URL}/apps/${id}`;
-        const resApp = await fetch(url);
+        const resApp = await apiFetch(url);
         if (!resApp.ok) throw new Error('Aplicación no encontrada');
 
         const dataApp: AppDetalle = await resApp.json();
@@ -220,7 +220,7 @@ const AppDetail: React.FC = () => {
 
     setLoadingPurchase(true);
     try {
-      const res = await fetch(`${API_URL}/stripe/create-checkout-session?app_id=${app.id}&comprador_id=${user.id}`, {
+      const res = await apiFetch(`${API_URL}/stripe/create-checkout-session?app_id=${app.id}&comprador_id=${user.id}`, {
         method: 'POST'
       });
       const data = await res.json();
@@ -240,7 +240,7 @@ const AppDetail: React.FC = () => {
     if (!user) return;
     setReporting(true);
     try {
-      const res = await fetch(`${API_URL}/apps/${app.id}/reportar`, {
+      const res = await apiFetch(`${API_URL}/apps/${app.id}/reportar`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

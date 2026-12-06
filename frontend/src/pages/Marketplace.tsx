@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { API_URL, resolveMediaUrl } from '../config/api';
+import { API_URL, apiFetch, resolveMediaUrl } from '../config/api';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faSearch,
@@ -185,7 +185,7 @@ const Marketplace: React.FC = () => {
     }
 
     setLoadingRec(true);
-    fetch(`${API_URL}/ai/recommendations/${user.id}`)
+    apiFetch(`${API_URL}/ai/recommendations/${user.id}`)
       .then(res => (res.ok ? res.json() : []))
       .then(data => setRecommendations(Array.isArray(data) ? data : []))
       .catch(() => setRecommendations([]))
@@ -197,7 +197,7 @@ const Marketplace: React.FC = () => {
     const currentQuery = isAiSearch ? searchTerm : debouncedSearch;
 
     if (isAiSearch && currentQuery.trim()) {
-      fetch(`${API_URL}/ai/search`, {
+      apiFetch(`${API_URL}/ai/search`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ usuario_id: user?.id || 0, query: currentQuery, limit: 10 })

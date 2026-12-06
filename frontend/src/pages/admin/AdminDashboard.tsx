@@ -4,7 +4,7 @@ import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import { faUsers, faBox, faDollarSign, faChartPie } from '@fortawesome/free-solid-svg-icons';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
 import { useAuth } from '../../context/AuthContext';
-import { API_URL } from '../../config/api';
+import { API_URL, apiFetch } from '../../config/api';
 
 interface AdminStats {
   ingresos_totales: number;
@@ -49,7 +49,7 @@ const AdminDashboard: React.FC = () => {
     setLoading(true);
     setError('');
 
-    fetch(`${API_URL}/admin/stats?admin_id=${user.id}`)
+    apiFetch(`${API_URL}/admin/stats`)
       .then(async res => {
         if (!res.ok) {
           throw new Error('No se pudieron cargar las estadísticas globales.');

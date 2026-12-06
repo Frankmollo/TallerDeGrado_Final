@@ -10,7 +10,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { API_URL } from '../config/api';
+import { API_URL, apiFetch } from '../config/api';
 import { useAuth } from '../context/AuthContext';
 
 interface AIChatbotProps {
@@ -129,7 +129,7 @@ const AIChatbot: React.FC<AIChatbotProps> = ({ appId }) => {
     setLoading(true);
 
     try {
-      const res = await fetch(`${API_URL}/ai/chat/${appId}`, {
+      const res = await apiFetch(`${API_URL}/ai/chat/${appId}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ usuario_id: user?.id || 0, pregunta: userMessage }),

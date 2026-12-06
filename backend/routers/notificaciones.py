@@ -3,12 +3,17 @@ import os
 import re
 from typing import Dict, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
 from pywebpush import WebPushException, webpush
 from sqlalchemy.orm import Session
 
 from database import get_db
 import models
+from services.security_service import (
+    authenticate_websocket_token,
+    ensure_owner_or_admin,
+    get_current_user,
+)
 
 router = APIRouter(prefix="/api/notificaciones", tags=["Notificaciones"])
 
@@ -128,7 +133,17 @@ async def enviar_notificacion(db: Session, usuario_id: int, titulo: str, mensaje
 
 
 @router.websocket("/ws/{user_id}")
-async def websocket_endpoint(websocket: WebSocket, user_id: int):
+async def websocket_endpoint(
+    websocket: WebSocket,
+    user_id: int,
+    token: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+):
+    user = authenticate_websocket_token(token, db)
+    if user is None or (user.id != user_id and user.rol != models.RolUsuario.ADMIN.value):
+        await websocket.close(code=1008)
+        return
+
     await manager.connect(websocket, user_id)
     try:
         while True:
@@ -145,7 +160,11 @@ def get_vapid_public_key():
 
 
 @router.post("/subscribe")
-def subscribe_push(sub_data: dict, db: Session = Depends(get_db)):
+def subscribe_push(
+    sub_data: dict,
+    db: Session = Depends(get_db),
+    current_user: models.Usuario = Depends(get_current_user),
+):
     endpoint = sub_data.get("endpoint")
     keys = sub_data.get("keys") or {}
     p256dh = keys.get("p256dh")
@@ -154,15 +173,15 @@ def subscribe_push(sub_data: dict, db: Session = Depends(get_db)):
     if not endpoint or not p256dh or not auth:
         raise HTTPException(status_code=400, detail="Datos de suscripción incompletos")
 
-    usuario_id = sub_data.get("usuario_id")
-    if not usuario_id:
-        raise HTTPException(status_code=400, detail="usuario_id es requerido")
+    usuario_id = current_user.id
 
     existing = db.query(models.SuscripcionPush).filter(
         models.SuscripcionPush.endpoint == endpoint
     ).first()
     if existing:
         existing.usuario_id = usuario_id
+        existing.p256dh = p256dh
+        existing.auth = auth
         db.commit()
         return {"status": "ok", "message": "Suscripción actualizada"}
 
@@ -178,7 +197,13 @@ def subscribe_push(sub_data: dict, db: Session = Depends(get_db)):
 
 
 @router.get("/{usuario_id}")
-def get_notificaciones(usuario_id: int, db: Session = Depends(get_db)):
+def get_notificaciones(
+    usuario_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.Usuario = Depends(get_current_user),
+):
+    ensure_owner_or_admin(current_user, usuario_id)
+
     notifs = (
         db.query(models.Notificacion)
         .filter(models.Notificacion.usuario_id == usuario_id)
@@ -199,10 +224,15 @@ def get_notificaciones(usuario_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/{notif_id}/leer")
-def marcar_como_leida(notif_id: int, usuario_id: int, db: Session = Depends(get_db)):
+def marcar_como_leida(
+    notif_id: int,
+    usuario_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    current_user: models.Usuario = Depends(get_current_user),
+):
     notif = db.query(models.Notificacion).filter(
         models.Notificacion.id == notif_id,
-        models.Notificacion.usuario_id == usuario_id,
+        models.Notificacion.usuario_id == current_user.id,
     ).first()
     if notif:
         notif.leido = True

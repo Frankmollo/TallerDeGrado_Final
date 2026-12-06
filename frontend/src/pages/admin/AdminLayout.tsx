@@ -1,5 +1,5 @@
 import React from 'react';
-import { Link, useLocation, Outlet, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, Outlet, useNavigate } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import {
@@ -29,6 +29,10 @@ const AdminLayout: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, logout } = useAuth();
+
+  if (!user || user.rol !== 'ADMIN') {
+    return <Navigate to="/login" replace />;
+  }
 
   const handleLogout = () => {
     logout();

@@ -12,7 +12,7 @@ import {
   faStarHalfAlt
 } from '@fortawesome/free-solid-svg-icons';
 import { useAuth } from '../context/AuthContext';
-import { API_URL, resolveMediaUrl } from '../config/api';
+import { API_URL, apiFetch } from '../config/api';
 
 interface PurchasedApp {
   id: number;
@@ -33,6 +33,7 @@ const MyPurchases: React.FC = () => {
   const { user } = useAuth();
   const [compras, setCompras] = useState<Compra[]>([]);
   const [loading, setLoading] = useState(true);
+  const [downloadingAppId, setDownloadingAppId] = useState<number | null>(null);
 
   const [reviewAppId, setReviewAppId] = useState<number | null>(null);
   const [reviewStars, setReviewStars] = useState(5);
@@ -56,14 +57,14 @@ const MyPurchases: React.FC = () => {
     const verifyAndLoad = async () => {
       if (isSuccess && sessionId) {
         try {
-          await fetch(`${API_URL}/stripe/verify-session/${sessionId}`, { method: 'POST' });
+          await apiFetch(`${API_URL}/stripe/verify-session/${sessionId}`, { method: 'POST' });
         } catch (err) {
           console.error('Error verificando sesión', err);
         }
       }
 
       try {
-        const res = await fetch(`${API_URL}/dashboard/compras/${user.id}`);
+        const res = await apiFetch(`${API_URL}/dashboard/compras/${user.id}`);
         if (res.ok) {
           const data = await res.json();
           if (!isCancelled) {
@@ -92,12 +93,43 @@ const MyPurchases: React.FC = () => {
 
   if (!user || user.rol !== 'COMPRADOR') return <Navigate to="/marketplace" />;
 
+  const handleDownload = async (appId: number, titulo: string) => {
+    setDownloadingAppId(appId);
+    try {
+      const res = await apiFetch(`${API_URL}/apps/${appId}/download`);
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { detail?: string };
+        alert(data.detail || 'No se pudo descargar el código fuente.');
+        return;
+      }
+
+      const blob = await res.blob();
+      const disposition = res.headers.get('Content-Disposition');
+      const match = disposition?.match(/filename="?([^";]+)"?/i);
+      const safeTitle = titulo.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || `app_${appId}`;
+      const filename = match?.[1] || `${safeTitle}.zip`;
+
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(objectUrl);
+    } catch {
+      alert('Error de conexión al descargar el archivo.');
+    } finally {
+      setDownloadingAppId(null);
+    }
+  };
+
   const submitReview = async () => {
     if (!reviewAppId) return;
     setReviewLoading(true);
     setReviewError('');
     try {
-      const res = await fetch(`${API_URL}/reviews/?app_id=${reviewAppId}&usuario_id=${user.id}`, {
+      const res = await apiFetch(`${API_URL}/reviews/?app_id=${reviewAppId}&usuario_id=${user.id}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -194,13 +226,22 @@ const MyPurchases: React.FC = () => {
               <Link to={`/app/${compra.aplicacion.id}`} className="btn btn-outline" style={{ background: 'var(--surface)' }}>
                 <FontAwesomeIcon icon={faFilePdf} /> Ver Detalles
               </Link>
-              <a
-                href={resolveMediaUrl(compra.aplicacion.url_codigo)}
-                download
+              <button
+                type="button"
+                onClick={() => handleDownload(compra.aplicacion.id, compra.aplicacion.titulo)}
+                disabled={downloadingAppId === compra.aplicacion.id}
                 className="btn btn-primary"
               >
-                <FontAwesomeIcon icon={faDownload} /> Descargar Código
-              </a>
+                {downloadingAppId === compra.aplicacion.id ? (
+                  <>
+                    <FontAwesomeIcon icon={faSpinner} spin /> Descargando...
+                  </>
+                ) : (
+                  <>
+                    <FontAwesomeIcon icon={faDownload} /> Descargar Código
+                  </>
+                )}
+              </button>
             </div>
           </div>
         ))

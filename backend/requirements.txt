@@ -9,5 +9,6 @@ chromadb
 python-dotenv
 pywebpush
 bcrypt
+PyJWT
 stripe
 python-multipart

@@ -1,7 +1,7 @@
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, EmailStr
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
 class UserBase(BaseModel):
@@ -10,8 +10,11 @@ class UserBase(BaseModel):
     rol: str
 
 
-class UserCreate(UserBase):
-    password: str
+class UserCreate(BaseModel):
+    nombre: str = Field(..., min_length=2, max_length=150)
+    correo: EmailStr
+    rol: Literal["VENDEDOR", "COMPRADOR"]
+    password: str = Field(..., min_length=6)
 
 
 class UserLogin(BaseModel):
@@ -32,9 +35,26 @@ class UserResponse(UserBase):
     id: int
     plan_suscripcion: str
     consultas_ia: int
+    manuales_generados_mes: int = 0
+    sugerencias_precio_diarias: int = 0
     telefono: Optional[str] = None
     descripcion: Optional[str] = None
     foto_url: Optional[str] = None
+
+
+class AuthTokenResponse(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: str = "bearer"
+    user: UserResponse
+
+
+class RefreshTokenRequest(BaseModel):
+    refresh_token: str
+
+
+class LogoutRequest(BaseModel):
+    refresh_token: Optional[str] = None
 
 
 class ForgotPasswordRequest(BaseModel):
@@ -42,8 +62,20 @@ class ForgotPasswordRequest(BaseModel):
 
 
 class ResetPasswordRequest(BaseModel):
-    token: str
-    nueva_password: str
+    correo: EmailStr
+    token: str = Field(..., min_length=6, max_length=16)
+    nueva_password: str = Field(..., min_length=6)
+
+
+class SuscripcionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    plan: str
+    estado: str
+    fecha_inicio: datetime
+    fecha_fin_periodo: Optional[datetime] = None
+    cancelar_al_final: bool
 
 
 class CategoriaBase(BaseModel):
@@ -77,7 +109,7 @@ class AplicacionCreate(AplicacionBase):
 class AplicacionUpdate(BaseModel):
     titulo: Optional[str] = None
     descripcion: Optional[str] = None
-    precio_venta: Optional[float] = None
+    precio_venta: Optional[float] = Field(default=None, ge=0)
     estado: Optional[str] = None
     tecnologia: Optional[str] = None
     manual_markdown: Optional[str] = None
@@ -97,8 +129,8 @@ class AplicacionResponse(AplicacionBase):
 
 
 class ResenaCreate(BaseModel):
-    estrellas: float
-    comentario: str
+    estrellas: float = Field(..., ge=1.0, le=5.0)
+    comentario: str = Field(..., min_length=1)
 
 
 class ResenaResponse(BaseModel):

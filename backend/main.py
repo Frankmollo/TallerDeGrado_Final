@@ -1,4 +1,5 @@
 import os
+from typing import List
 
 from dotenv import load_dotenv
 from fastapi import FastAPI
@@ -7,8 +8,6 @@ from fastapi.staticfiles import StaticFiles
 
 load_dotenv()
 
-from database import engine
-import models
 from routers import admin, ai, apps, auth, dashboard, notificaciones, reviews, stripe_router
 
 UPLOAD_DIRECTORIES = (
@@ -34,13 +33,43 @@ def _ensure_upload_directories() -> None:
         os.makedirs(directory, exist_ok=True)
 
 
+def _resolve_allowed_origins() -> List[str]:
+    origins = []
+    frontend_url = os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")
+    if frontend_url:
+        origins.append(frontend_url)
+    extra = os.getenv("CORS_ALLOW_ORIGINS", "")
+    for item in extra.split(","):
+        cleaned = item.strip().rstrip("/")
+        if cleaned and cleaned not in origins:
+            origins.append(cleaned)
+    if os.getenv("APP_ENV", "development").lower() == "development":
+        for dev_origin in ("http://localhost:5173", "http://127.0.0.1:5173", "http://localhost"):
+            if dev_origin not in origins:
+                origins.append(dev_origin)
+    return origins
+
+
 def _configure_cors(application: FastAPI) -> None:
     application.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=False,
+        allow_origins=_resolve_allowed_origins(),
+        allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+    )
+
+
+def _mount_public_uploads(application: FastAPI) -> None:
+    application.mount(
+        "/uploads/images",
+        StaticFiles(directory="uploads/images"),
+        name="upload_images",
+    )
+    application.mount(
+        "/uploads/avatars",
+        StaticFiles(directory="uploads/avatars"),
+        name="upload_avatars",
     )
 
 
@@ -48,8 +77,6 @@ def _register_routers(application: FastAPI) -> None:
     for router in API_ROUTERS:
         application.include_router(router)
 
-
-models.Base.metadata.create_all(bind=engine)
 
 app = FastAPI(
     title="Marketplace Académico API",
@@ -59,7 +86,7 @@ app = FastAPI(
 
 _configure_cors(app)
 _ensure_upload_directories()
-app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
+_mount_public_uploads(app)
 _register_routers(app)
 
 

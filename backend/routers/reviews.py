@@ -1,4 +1,4 @@
-from typing import List
+from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 import models
 import schemas
+from services.security_service import require_buyer
 
 router = APIRouter(prefix="/api/reviews", tags=["Reseñas"])
 
@@ -38,17 +39,20 @@ def _has_existing_review(db: Session, app_id: int, usuario_id: int) -> bool:
 @router.post("/", response_model=schemas.ResenaResponse, status_code=201)
 def create_review(
     app_id: int,
-    usuario_id: int,
     review: schemas.ResenaCreate,
+    usuario_id: Optional[int] = None,
+    current_user: models.Usuario = Depends(require_buyer),
     db: Session = Depends(get_db),
 ):
-    if not _has_completed_purchase(db, app_id, usuario_id):
+    resolved_user_id = current_user.id
+
+    if not _has_completed_purchase(db, app_id, resolved_user_id):
         raise HTTPException(
             status_code=403,
             detail="Debes comprar la aplicación para dejar una reseña.",
         )
 
-    if _has_existing_review(db, app_id, usuario_id):
+    if _has_existing_review(db, app_id, resolved_user_id):
         raise HTTPException(
             status_code=400,
             detail="Ya dejaste una reseña para esta aplicación.",
@@ -58,7 +62,7 @@ def create_review(
         estrellas=review.estrellas,
         comentario=review.comentario,
         aplicacion_id=app_id,
-        usuario_id=usuario_id,
+        usuario_id=resolved_user_id,
     )
     db.add(nueva_resena)
     db.commit()

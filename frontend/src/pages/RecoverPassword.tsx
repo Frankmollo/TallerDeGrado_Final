@@ -61,9 +61,6 @@ const RecoverPassword: React.FC = () => {
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        if (data.codigo_recuperacion) {
-          setToken(data.codigo_recuperacion);
-        }
         setStep('code');
       } else {
         setSendError(data.detail || 'Error al enviar el código');
@@ -92,7 +89,7 @@ const RecoverPassword: React.FC = () => {
       const res = await fetch(`${API_URL}/auth/reset-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, nueva_password: newPass }),
+        body: JSON.stringify({ correo, token, nueva_password: newPass }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
@@ -221,8 +218,7 @@ const RecoverPassword: React.FC = () => {
                 />
               </div>
               <p style={{ marginTop: '16px', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                Nota: Modo demo. El código se completó automáticamente. En producción llegaría al
-                correo.
+                Revisa tu correo electrónico e ingresa el código de 6 dígitos recibido.
               </p>
             </div>
 

@@ -4,6 +4,7 @@ from typing import List, Optional, Tuple
 import uuid
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import FileResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -11,6 +12,13 @@ from database import get_db
 import models
 from routers.notificaciones import enviar_notificacion
 import schemas
+from services.security_service import (
+    ensure_owner_or_admin,
+    get_current_user,
+    get_optional_current_user,
+    require_admin,
+    require_seller,
+)
 
 router = APIRouter(prefix="/api/apps", tags=["Aplicaciones (Marketplace)"])
 
@@ -32,14 +40,53 @@ CATEGORIAS_SEED = [
 ]
 
 
-def _get_owned_app_or_404(db: Session, app_id: int, seller_id: int) -> models.Aplicacion:
-    db_app = db.query(models.Aplicacion).filter(
-        models.Aplicacion.id == app_id,
-        models.Aplicacion.vendedor_id == seller_id,
-    ).first()
+def _get_owned_app_or_404(
+    db: Session,
+    app_id: int,
+    current_user: models.Usuario,
+) -> models.Aplicacion:
+    db_app = db.query(models.Aplicacion).filter(models.Aplicacion.id == app_id).first()
     if not db_app:
-        raise HTTPException(status_code=404, detail="App no encontrada o sin permisos")
+        raise HTTPException(status_code=404, detail="App no encontrada")
+    ensure_owner_or_admin(current_user, db_app.vendedor_id)
     return db_app
+
+
+def _can_download_app(
+    db: Session,
+    app: models.Aplicacion,
+    current_user: models.Usuario,
+) -> bool:
+    if current_user.rol == models.RolUsuario.ADMIN.value:
+        return True
+    if app.vendedor_id == current_user.id:
+        return True
+    return (
+        db.query(models.Transaccion)
+        .filter(
+            models.Transaccion.aplicacion_id == app.id,
+            models.Transaccion.comprador_id == current_user.id,
+            models.Transaccion.estado_pago == models.EstadoPago.COMPLETADO.value,
+        )
+        .first()
+        is not None
+    )
+
+
+def _resolve_zip_path_or_404(url_codigo: Optional[str]) -> Tuple[str, str]:
+    if not url_codigo:
+        raise HTTPException(status_code=404, detail="Archivo de código no disponible")
+
+    safe_name = os.path.basename(url_codigo)
+    if not safe_name:
+        raise HTTPException(status_code=404, detail="Archivo de código no disponible")
+
+    uploads_root = os.path.abspath(UPLOADS_ZIP)
+    full_path = os.path.abspath(os.path.join(uploads_root, safe_name))
+    if os.path.commonpath([uploads_root, full_path]) != uploads_root or not os.path.isfile(full_path):
+        raise HTTPException(status_code=404, detail="Archivo de código no encontrado")
+
+    return full_path, safe_name
 
 
 def _validate_archive_extension(filename: Optional[str], error_detail: str) -> str:
@@ -243,7 +290,12 @@ def get_categorias(db: Session = Depends(get_db)):
 
 
 @router.get("/portfolio/{seller_id}")
-def get_portfolio(seller_id: int, db: Session = Depends(get_db)):
+def get_portfolio(
+    seller_id: int,
+    current_user: models.Usuario = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    ensure_owner_or_admin(current_user, seller_id)
     apps = (
         db.query(models.Aplicacion)
         .filter(models.Aplicacion.vendedor_id == seller_id)
@@ -253,18 +305,43 @@ def get_portfolio(seller_id: int, db: Session = Depends(get_db)):
     return [_serialize_portfolio_app(db, app) for app in apps]
 
 
-@router.get("/{app_id}", response_model=schemas.AplicacionResponse)
-def view_app_detail(
+@router.get("/{app_id}/download")
+def download_app_code(
     app_id: int,
-    request: Request,
-    usuario_id: Optional[int] = None,
+    current_user: models.Usuario = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     app = db.query(models.Aplicacion).filter(models.Aplicacion.id == app_id).first()
     if not app:
         raise HTTPException(status_code=404, detail="Aplicación no encontrada")
 
-    _record_unique_visit(db, app, request, usuario_id)
+    if not _can_download_app(db, app, current_user):
+        raise HTTPException(
+            status_code=403,
+            detail="No tienes permiso para descargar esta aplicación",
+        )
+
+    full_path, safe_name = _resolve_zip_path_or_404(app.url_codigo)
+    return FileResponse(
+        path=full_path,
+        filename=safe_name,
+        media_type="application/octet-stream",
+    )
+
+
+@router.get("/{app_id}", response_model=schemas.AplicacionResponse)
+def view_app_detail(
+    app_id: int,
+    request: Request,
+    current_user: Optional[models.Usuario] = Depends(get_optional_current_user),
+    db: Session = Depends(get_db),
+):
+    app = db.query(models.Aplicacion).filter(models.Aplicacion.id == app_id).first()
+    if not app:
+        raise HTTPException(status_code=404, detail="Aplicación no encontrada")
+
+    resolved_user_id = current_user.id if current_user else None
+    _record_unique_visit(db, app, request, resolved_user_id)
     return app
 
 
@@ -275,24 +352,22 @@ async def upload_new_app(
     tecnologia: str = Form(...),
     precio_venta: float = Form(...),
     categoria_id: int = Form(...),
-    vendedor_id: int = Form(...),
+    vendedor_id: Optional[int] = Form(None),
     codigo_zip: UploadFile = File(...),
     imagenes: List[UploadFile] = File(default=[]),
+    current_user: models.Usuario = Depends(require_seller),
     db: Session = Depends(get_db),
 ):
-    vendedor = db.query(models.Usuario).filter(models.Usuario.id == vendedor_id).first()
-    if not vendedor:
-        raise HTTPException(status_code=404, detail="Vendedor no encontrado")
-
-    _validate_and_consume_seller_quotas(db, vendedor)
+    resolved_seller_id = current_user.id
+    _validate_and_consume_seller_quotas(db, current_user)
     zip_ext = _validate_archive_extension(
         codigo_zip.filename,
         "El archivo de código debe ser .zip o .rar",
     )
 
-    zip_filename = f"{vendedor_id}_{uuid.uuid4().hex[:8]}.{zip_ext}"
+    zip_filename = f"{resolved_seller_id}_{uuid.uuid4().hex[:8]}.{zip_ext}"
     _save_upload_file(codigo_zip, UPLOADS_ZIP, zip_filename)
-    primary_image, all_image_paths = _save_app_images(imagenes, vendedor_id)
+    primary_image, all_image_paths = _save_app_images(imagenes, resolved_seller_id)
 
     new_app = models.Aplicacion(
         titulo=titulo,
@@ -303,7 +378,7 @@ async def upload_new_app(
         url_codigo=f"/uploads/zips/{zip_filename}",
         url_manual=primary_image,
         imagenes_urls=",".join(all_image_paths),
-        vendedor_id=vendedor_id,
+        vendedor_id=resolved_seller_id,
         categoria_id=categoria_id,
         estado=models.EstadoApp.EN_REVISION.value,
     )
@@ -317,10 +392,11 @@ async def upload_new_app(
 def update_app(
     app_id: int,
     app_update: schemas.AplicacionUpdate,
-    seller_id: int = Query(...),
+    seller_id: Optional[int] = Query(None),
+    current_user: models.Usuario = Depends(require_seller),
     db: Session = Depends(get_db),
 ):
-    db_app = _get_owned_app_or_404(db, app_id, seller_id)
+    db_app = _get_owned_app_or_404(db, app_id, current_user)
 
     if app_update.titulo is not None:
         db_app.titulo = app_update.titulo
@@ -343,17 +419,18 @@ def update_app(
 @router.post("/{app_id}/update-zip", response_model=schemas.AplicacionResponse)
 async def update_app_zip(
     app_id: int,
-    seller_id: int = Form(...),
+    seller_id: Optional[int] = Form(None),
     codigo_zip: UploadFile = File(...),
+    current_user: models.Usuario = Depends(require_seller),
     db: Session = Depends(get_db),
 ):
-    db_app = _get_owned_app_or_404(db, app_id, seller_id)
+    db_app = _get_owned_app_or_404(db, app_id, current_user)
     zip_ext = _validate_archive_extension(
         codigo_zip.filename,
         "El archivo debe ser .zip o .rar",
     )
 
-    zip_filename = f"{seller_id}_{uuid.uuid4().hex[:8]}_v2.{zip_ext}"
+    zip_filename = f"{db_app.vendedor_id}_{uuid.uuid4().hex[:8]}_v2.{zip_ext}"
     _save_upload_file(codigo_zip, UPLOADS_ZIP, zip_filename)
     _remove_stored_file(db_app.url_codigo)
 
@@ -367,8 +444,13 @@ async def update_app_zip(
 
 
 @router.patch("/{app_id}/toggle", response_model=schemas.AplicacionResponse)
-def toggle_app_estado(app_id: int, seller_id: int = Query(...), db: Session = Depends(get_db)):
-    db_app = _get_owned_app_or_404(db, app_id, seller_id)
+def toggle_app_estado(
+    app_id: int,
+    seller_id: Optional[int] = Query(None),
+    current_user: models.Usuario = Depends(require_seller),
+    db: Session = Depends(get_db),
+):
+    db_app = _get_owned_app_or_404(db, app_id, current_user)
 
     if db_app.estado == models.EstadoApp.ACTIVA.value:
         db_app.estado = models.EstadoApp.INACTIVA.value
@@ -381,8 +463,13 @@ def toggle_app_estado(app_id: int, seller_id: int = Query(...), db: Session = De
 
 
 @router.delete("/{app_id}")
-def delete_app(app_id: int, seller_id: int = Query(...), db: Session = Depends(get_db)):
-    db_app = _get_owned_app_or_404(db, app_id, seller_id)
+def delete_app(
+    app_id: int,
+    seller_id: Optional[int] = Query(None),
+    current_user: models.Usuario = Depends(require_seller),
+    db: Session = Depends(get_db),
+):
+    db_app = _get_owned_app_or_404(db, app_id, current_user)
 
     tiene_ventas = db.query(models.Transaccion).filter(
         models.Transaccion.aplicacion_id == app_id
@@ -400,7 +487,10 @@ def delete_app(app_id: int, seller_id: int = Query(...), db: Session = Depends(g
 
 
 @router.post("/admin/seed-categorias")
-def seed_categorias(db: Session = Depends(get_db)):
+def seed_categorias(
+    current_user: models.Usuario = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
     creadas = 0
     for cat in CATEGORIAS_SEED:
         existe = db.query(models.Categoria).filter(models.Categoria.nombre == cat["nombre"]).first()
@@ -415,10 +505,10 @@ def seed_categorias(db: Session = Depends(get_db)):
 async def reportar_aplicacion(
     app_id: int,
     request: Request,
+    current_user: models.Usuario = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     data = await request.json()
-    usuario_id = data.get("usuario_id")
     motivo = data.get("motivo")
     descripcion = data.get("descripcion")
 
@@ -428,7 +518,7 @@ async def reportar_aplicacion(
 
     nuevo_reporte = models.Reporte(
         aplicacion_id=app_id,
-        usuario_id=usuario_id,
+        usuario_id=current_user.id,
         motivo=motivo,
         descripcion=descripcion,
     )

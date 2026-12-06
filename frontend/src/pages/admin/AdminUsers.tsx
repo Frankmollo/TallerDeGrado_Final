@@ -14,7 +14,7 @@ import {
   faCreditCard
 } from '@fortawesome/free-solid-svg-icons';
 import { useAuth } from '../../context/AuthContext';
-import { API_URL } from '../../config/api';
+import { API_URL, apiFetch } from '../../config/api';
 
 interface AdminUserRecord {
   id: number;
@@ -53,7 +53,7 @@ const AdminUsers: React.FC = () => {
     let isCancelled = false;
     setLoading(true);
 
-    fetch(`${API_URL}/admin/usuarios?admin_id=${user.id}`)
+    apiFetch(`${API_URL}/admin/usuarios`)
       .then(async res => {
         if (!res.ok) return [];
         const data = await res.json();

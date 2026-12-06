@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faExclamationTriangle, faCheck, faTrash } from '@fortawesome/free-solid-svg-icons';
 import { useAuth } from '../../context/AuthContext';
-import { API_URL } from '../../config/api';
+import { API_URL, apiFetch } from '../../config/api';
 
 interface AdminReportItem {
   id: number;
@@ -32,7 +32,7 @@ const AdminReports: React.FC = () => {
     }
 
     setLoading(true);
-    fetch(`${API_URL}/admin/reportes?admin_id=${user.id}`)
+    apiFetch(`${API_URL}/admin/reportes`)
       .then(async res => {
         if (!res.ok) return [];
         const data = await res.json();
@@ -53,7 +53,7 @@ const AdminReports: React.FC = () => {
   const handleResolve = async (reportId: number, estado: string) => {
     if (!user) return;
     try {
-      const res = await fetch(`${API_URL}/admin/reportes/${reportId}/estado?estado=${estado}&admin_id=${user.id}`, {
+      const res = await apiFetch(`${API_URL}/admin/reportes/${reportId}/estado?estado=${encodeURIComponent(estado)}`, {
         method: 'PUT'
       });
       if (res.ok) {

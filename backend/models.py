@@ -48,6 +48,13 @@ class PlanSuscripcion(enum.Enum):
     PREMIUM = "PREMIUM"
 
 
+class EstadoSuscripcion(enum.Enum):
+    ACTIVA = "ACTIVA"
+    CANCELADA = "CANCELADA"
+    EXPIRADA = "EXPIRADA"
+    INCOMPLETA = "INCOMPLETA"
+
+
 PESOS_INTERACCION = {
     "visita": 2,
     "ver_doc": 3,
@@ -139,6 +146,16 @@ class Usuario(Base):
     )
     reportes_realizados = relationship(
         "Reporte",
+        back_populates="usuario",
+        cascade="all, delete-orphan",
+    )
+    sesiones_refresh = relationship(
+        "SesionRefresh",
+        back_populates="usuario",
+        cascade="all, delete-orphan",
+    )
+    suscripciones = relationship(
+        "Suscripcion",
         back_populates="usuario",
         cascade="all, delete-orphan",
     )
@@ -476,3 +493,84 @@ class Reporte(Base):
 
     aplicacion = relationship("Aplicacion", back_populates="reportes")
     usuario = relationship("Usuario", back_populates="reportes_realizados")
+
+
+class SesionRefresh(Base):
+    __tablename__ = "sesiones_refresh"
+    __table_args__ = (
+        Index("ix_sesiones_refresh_usuario_revocado", "usuario_id", "revocado"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    usuario_id = Column(
+        Integer,
+        ForeignKey("usuarios.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    token_hash = Column(String(128), nullable=False, unique=True, index=True)
+    expira_en = Column(DateTime(timezone=True), nullable=False, index=True)
+    revocado = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    ip = Column(String(64), nullable=True)
+    user_agent = Column(String(300), nullable=True)
+    fecha_creacion = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=func.now(),
+    )
+
+    usuario = relationship("Usuario", back_populates="sesiones_refresh")
+
+
+class Suscripcion(Base):
+    __tablename__ = "suscripciones"
+    __table_args__ = (
+        CheckConstraint(
+            "plan IN ('BASICO', 'PREMIUM')",
+            name="ck_suscripciones_plan",
+        ),
+        CheckConstraint(
+            "estado IN ('ACTIVA', 'CANCELADA', 'EXPIRADA', 'INCOMPLETA')",
+            name="ck_suscripciones_estado",
+        ),
+        Index("ix_suscripciones_usuario_estado", "usuario_id", "estado"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    usuario_id = Column(
+        Integer,
+        ForeignKey("usuarios.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    plan = Column(
+        String(20),
+        nullable=False,
+        default=PlanSuscripcion.PREMIUM.value,
+        server_default=text("'PREMIUM'"),
+    )
+    stripe_subscription_id = Column(String(255), nullable=True, unique=True, index=True)
+    estado = Column(
+        String(20),
+        nullable=False,
+        default=EstadoSuscripcion.ACTIVA.value,
+        server_default=text("'ACTIVA'"),
+        index=True,
+    )
+    fecha_inicio = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=func.now(),
+    )
+    fecha_fin_periodo = Column(DateTime(timezone=True), nullable=True)
+    cancelar_al_final = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    fecha_creacion = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=func.now(),
+    )
+
+    usuario = relationship("Usuario", back_populates="suscripciones")

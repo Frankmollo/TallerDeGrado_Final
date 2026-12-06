@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 import models
 from services import ai_service
+from services.security_service import ensure_owner_or_admin, get_current_user, require_seller
 
 router = APIRouter(prefix="/api/ai", tags=["Inteligencia Artificial"])
 
@@ -20,31 +21,24 @@ MAX_INTERACTION_HISTORY = 60
 
 
 class ChatRequest(BaseModel):
-    usuario_id: int
+    usuario_id: Optional[int] = None
     pregunta: str
 
 
 class SemanticSearchRequest(BaseModel):
-    usuario_id: int
+    usuario_id: Optional[int] = None
     query: str
     limit: int = 3
 
 
 class AIActionRequest(BaseModel):
-    usuario_id: int
+    usuario_id: Optional[int] = None
 
 
 class TrackRequest(BaseModel):
-    usuario_id: int
+    usuario_id: Optional[int] = None
     app_id: int
     tipo_accion: str
-
-
-def _get_user_or_404(db: Session, usuario_id: int) -> models.Usuario:
-    usuario = db.query(models.Usuario).filter(models.Usuario.id == usuario_id).first()
-    if not usuario:
-        raise HTTPException(status_code=404, detail="Usuario no encontrado")
-    return usuario
 
 
 def _get_app_or_404(db: Session, app_id: int) -> models.Aplicacion:
@@ -57,11 +51,10 @@ def _get_app_or_404(db: Session, app_id: int) -> models.Aplicacion:
 def _get_owned_app_with_code(
     db: Session,
     app_id: int,
-    usuario_id: int,
+    usuario: models.Usuario,
 ) -> models.Aplicacion:
     app = _get_app_or_404(db, app_id)
-    if app.vendedor_id != usuario_id:
-        raise HTTPException(status_code=403, detail="No tienes permisos sobre esta app")
+    ensure_owner_or_admin(usuario, app.vendedor_id)
     if not app.url_codigo:
         raise HTTPException(status_code=400, detail="La aplicación no tiene código fuente (ZIP)")
     return app
@@ -149,20 +142,20 @@ def _sort_by_ai_order(items: List[dict], ai_results: List[dict]) -> List[dict]:
 
 @router.post("/suggest-price")
 async def suggest_price(
-    usuario_id: int = Form(...),
+    usuario_id: Optional[int] = Form(None),
     titulo: str = Form(...),
     descripcion: str = Form(...),
     tecnologia: str = Form(...),
     codigo_zip: UploadFile = File(None),
     db: Session = Depends(get_db),
+    current_user: models.Usuario = Depends(require_seller),
 ):
-    usuario = _get_user_or_404(db, usuario_id)
-    check_and_update_limits(usuario, "suggest_price")
+    check_and_update_limits(current_user, "suggest_price")
 
     temp_zip_path = None
     try:
         if codigo_zip and codigo_zip.filename:
-            temp_zip_path = _save_temp_upload(usuario_id, codigo_zip)
+            temp_zip_path = _save_temp_upload(current_user.id, codigo_zip)
         sugerencia = ai_service.suggest_price(titulo, descripcion, tecnologia, temp_zip_path)
     finally:
         _remove_temp_file(temp_zip_path)
@@ -172,10 +165,14 @@ async def suggest_price(
 
 
 @router.post("/chat/{app_id}")
-def chat_with_app(app_id: int, req: ChatRequest, db: Session = Depends(get_db)):
-    usuario = _get_user_or_404(db, req.usuario_id)
+def chat_with_app(
+    app_id: int,
+    req: ChatRequest,
+    db: Session = Depends(get_db),
+    current_user: models.Usuario = Depends(get_current_user),
+):
     app = _get_app_or_404(db, app_id)
-    check_and_update_limits(usuario, "chat")
+    check_and_update_limits(current_user, "chat")
 
     zip_path = _resolve_zip_path(app.url_codigo)
     respuesta = ai_service.chat_rag_app(app_id, req.pregunta, zip_path)
@@ -184,9 +181,12 @@ def chat_with_app(app_id: int, req: ChatRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/search")
-def semantic_search(req: SemanticSearchRequest, db: Session = Depends(get_db)):
-    usuario = _get_user_or_404(db, req.usuario_id)
-    check_and_update_limits(usuario, "search")
+def semantic_search(
+    req: SemanticSearchRequest,
+    db: Session = Depends(get_db),
+    current_user: models.Usuario = Depends(get_current_user),
+):
+    check_and_update_limits(current_user, "search")
 
     active_apps = _get_active_apps(db)
     apps_data = [
@@ -228,9 +228,13 @@ def semantic_search(req: SemanticSearchRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/analyze-quality/{app_id}")
-def analyze_quality(app_id: int, req: AIActionRequest, db: Session = Depends(get_db)):
-    usuario = _get_user_or_404(db, req.usuario_id)
-    app = _get_owned_app_with_code(db, app_id, usuario.id)
+def analyze_quality(
+    app_id: int,
+    req: Optional[AIActionRequest] = None,
+    db: Session = Depends(get_db),
+    current_user: models.Usuario = Depends(require_seller),
+):
+    app = _get_owned_app_with_code(db, app_id, current_user)
 
     zip_path = _resolve_zip_path(app.url_codigo)
     is_grade_a = ai_service.analyze_code_for_quality(zip_path, app.titulo)
@@ -240,10 +244,14 @@ def analyze_quality(app_id: int, req: AIActionRequest, db: Session = Depends(get
 
 
 @router.post("/generate-manual/{app_id}")
-def generate_manual(app_id: int, req: AIActionRequest, db: Session = Depends(get_db)):
-    usuario = _get_user_or_404(db, req.usuario_id)
-    app = _get_owned_app_with_code(db, app_id, usuario.id)
-    check_and_update_limits(usuario, "manual")
+def generate_manual(
+    app_id: int,
+    req: Optional[AIActionRequest] = None,
+    db: Session = Depends(get_db),
+    current_user: models.Usuario = Depends(require_seller),
+):
+    app = _get_owned_app_with_code(db, app_id, current_user)
+    check_and_update_limits(current_user, "manual")
 
     zip_path = _resolve_zip_path(app.url_codigo)
     manual = ai_service.generate_documentation(zip_path, app.titulo)
@@ -255,13 +263,17 @@ def generate_manual(app_id: int, req: AIActionRequest, db: Session = Depends(get
 
 
 @router.post("/track")
-def track_interaction(req: TrackRequest, db: Session = Depends(get_db)):
+def track_interaction(
+    req: TrackRequest,
+    db: Session = Depends(get_db),
+    current_user: models.Usuario = Depends(get_current_user),
+):
     peso = models.PESOS_INTERACCION.get(req.tipo_accion, 1)
     hace_diez_min = models.utc_now() - datetime.timedelta(
         minutes=RECENT_INTERACTION_WINDOW_MINUTES
     )
     reciente = db.query(models.HistorialInteraccion).filter(
-        models.HistorialInteraccion.usuario_id == req.usuario_id,
+        models.HistorialInteraccion.usuario_id == current_user.id,
         models.HistorialInteraccion.aplicacion_id == req.app_id,
         models.HistorialInteraccion.tipo_accion == req.tipo_accion,
         models.HistorialInteraccion.fecha >= hace_diez_min,
@@ -269,7 +281,7 @@ def track_interaction(req: TrackRequest, db: Session = Depends(get_db)):
 
     if not reciente:
         interaccion = models.HistorialInteraccion(
-            usuario_id=req.usuario_id,
+            usuario_id=current_user.id,
             aplicacion_id=req.app_id,
             tipo_accion=req.tipo_accion,
             peso=peso,
@@ -281,7 +293,13 @@ def track_interaction(req: TrackRequest, db: Session = Depends(get_db)):
 
 
 @router.get("/recommendations/{usuario_id}")
-def get_recommendations(usuario_id: int, db: Session = Depends(get_db)):
+def get_recommendations(
+    usuario_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.Usuario = Depends(get_current_user),
+):
+    ensure_owner_or_admin(current_user, usuario_id)
+
     historial = (
         db.query(models.HistorialInteraccion)
         .filter(models.HistorialInteraccion.usuario_id == usuario_id)

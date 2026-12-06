@@ -9,7 +9,6 @@ import {
   faExclamationCircle,
   faSpinner,
 } from '@fortawesome/free-solid-svg-icons';
-import { API_URL } from '../config/api';
 import { useAuth } from '../context/AuthContext';
 
 const inputIconStyle: React.CSSProperties = {
@@ -28,7 +27,7 @@ const Register: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [showTermsModal, setShowTermsModal] = useState(false);
-  const { login } = useAuth();
+  const { register } = useAuth();
   const navigate = useNavigate();
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -46,21 +45,11 @@ const Register: React.FC = () => {
     setLoading(true);
     try {
       const dbRole = role === 'developer' ? 'VENDEDOR' : 'COMPRADOR';
-      const res = await fetch(`${API_URL}/auth/register`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ nombre: name, correo: email, password, rol: dbRole }),
-      });
-      if (res.ok) {
-        const loggedUser = await login(email, password);
-        if (loggedUser) {
-          navigate('/profile');
-        } else {
-          setError('Cuenta creada, pero no se pudo iniciar sesión automáticamente.');
-        }
+      const registeredUser = await register(name, email, password, dbRole);
+      if (registeredUser) {
+        navigate('/profile');
       } else {
-        const data = await res.json().catch(() => ({}));
-        setError(data.detail || 'Error en el registro. Intente con otro correo.');
+        setError('Error en el registro. Intente con otro correo.');
       }
     } catch {
       setError('No se pudo conectar con el servidor. ¿Está corriendo el backend?');
