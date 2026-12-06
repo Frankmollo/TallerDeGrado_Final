@@ -1,0 +1,12 @@
+fastapi
+uvicorn[standard]
+pydantic[email]
+sqlalchemy
+psycopg2-binary
+groq
+chromadb
+python-dotenv
+pywebpush
+bcrypt
+stripe
+python-multipart
