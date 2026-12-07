@@ -373,7 +373,7 @@ const UploadApp: React.FC = () => {
             />
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>
+          <div className="two-col-grid">
             <div className="form-group" style={{ marginBottom: 0 }}>
               <label className="form-label">Categoría *</label>
               <select
@@ -506,7 +506,7 @@ const UploadApp: React.FC = () => {
             />
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px', marginTop: '8px' }}>
+          <div className="two-col-grid" style={{ marginTop: '8px' }}>
             <label style={{
               border: `2px dashed ${zipFile ? 'var(--primary)' : 'var(--border-color)'}`,
               borderRadius: '12px',

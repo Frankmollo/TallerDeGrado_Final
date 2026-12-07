@@ -10,6 +10,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons';
 import { useAuth } from '../../context/AuthContext';
 import { API_URL, apiFetch } from '../../config/api';
+import LoadingState from '../../components/LoadingState';
 
 type StatusFilter = 'TODAS' | 'EN_REVISION' | 'ACTIVA' | 'INACTIVA';
 
@@ -250,8 +251,11 @@ const AdminApps: React.FC = () => {
         })}
       </div>
 
-      <div style={{ background: '#111827', border: '1px solid rgba(255,255,255,0.05)', borderRadius: '16px', overflow: 'hidden' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+      {loading ? (
+        <LoadingState variant="table" message="Cargando aplicaciones..." />
+      ) : (
+      <div className="table-scroll-wrapper" style={{ background: '#111827', border: '1px solid rgba(255,255,255,0.05)', borderRadius: '16px' }}>
+        <table style={{ width: '100%', minWidth: '680px', borderCollapse: 'collapse', textAlign: 'left' }}>
           <thead>
             <tr style={{ background: 'rgba(255,255,255,0.02)', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
               <th style={{ padding: '16px 24px', color: '#94A3B8', fontWeight: 600, fontSize: '0.85rem', textTransform: 'uppercase' }}>Aplicación</th>
@@ -261,9 +265,7 @@ const AdminApps: React.FC = () => {
             </tr>
           </thead>
           <tbody>
-            {loading ? (
-              <tr><td colSpan={4} style={{ padding: '32px', textAlign: 'center', color: '#64748B' }}>Cargando datos...</td></tr>
-            ) : filteredApps.length === 0 ? (
+            {filteredApps.length === 0 ? (
               <tr><td colSpan={4} style={{ padding: '32px', textAlign: 'center', color: '#64748B' }}>No se encontraron aplicaciones.</td></tr>
             ) : (
               filteredApps.map(app => {
@@ -369,6 +371,7 @@ const AdminApps: React.FC = () => {
           </tbody>
         </table>
       </div>
+      )}
     </div>
   );
 };

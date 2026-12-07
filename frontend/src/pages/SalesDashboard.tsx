@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { Navigate } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faDollarSign, faShoppingCart, faChartLine, faSpinner, faBoxOpen } from '@fortawesome/free-solid-svg-icons';
+import { faDollarSign, faShoppingCart, faChartLine, faBoxOpen } from '@fortawesome/free-solid-svg-icons';
 import { useAuth } from '../context/AuthContext';
 import { API_URL, apiFetch } from '../config/api';
+import LoadingState from '../components/LoadingState';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
 
 interface Venta {
@@ -93,8 +94,8 @@ const SalesDashboard: React.FC = () => {
 
   if (loading) {
     return (
-      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', flex: 1, height: '60vh' }}>
-        <FontAwesomeIcon icon={faSpinner} spin style={{ fontSize: '40px', color: 'var(--primary)' }} />
+      <div className="container" style={{ padding: '40px 24px', flex: 1 }}>
+        <LoadingState variant="dashboard" message="Cargando panel de ventas..." />
       </div>
     );
   }
@@ -146,7 +147,7 @@ const SalesDashboard: React.FC = () => {
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(400px, 1fr))', gap: '24px', marginBottom: '40px' }}>
+      <div className="admin-charts-grid" style={{ marginBottom: '40px' }}>
         <div className="glass-card animate-fade-in" style={{ animationDelay: '0.3s' }}>
           <h3 style={{ margin: '0 0 24px 0', borderBottom: '1px solid var(--border-color)', paddingBottom: '16px' }}>Ingresos Mensuales</h3>
           <div style={{ height: 300, width: '100%' }}>
@@ -259,7 +260,7 @@ const SalesDashboard: React.FC = () => {
             <p style={{ color: 'var(--text-secondary)' }}>Aún no tienes ventas registradas.</p>
           </div>
         ) : (
-          <div style={{ overflowX: 'auto' }}>
+          <div className="table-scroll-wrapper">
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '600px' }}>
               <thead>
                 <tr style={{ background: 'var(--surface-hover)' }}>

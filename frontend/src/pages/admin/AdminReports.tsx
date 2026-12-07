@@ -3,6 +3,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faExclamationTriangle, faCheck, faTrash } from '@fortawesome/free-solid-svg-icons';
 import { useAuth } from '../../context/AuthContext';
 import { API_URL, apiFetch } from '../../config/api';
+import LoadingState from '../../components/LoadingState';
 
 interface AdminReportItem {
   id: number;
@@ -86,7 +87,7 @@ const AdminReports: React.FC = () => {
 
       <div style={{ display: 'grid', gap: '16px' }}>
         {loading ? (
-          <div style={{ color: '#64748B', padding: '24px' }}>Cargando reportes...</div>
+          <LoadingState variant="cards" message="Cargando reportes..." />
         ) : reports.length === 0 ? (
           <div style={{ background: '#111827', border: '1px solid rgba(255,255,255,0.05)', borderRadius: '16px', padding: '48px', textAlign: 'center', color: '#64748B' }}>
             <FontAwesomeIcon icon={faCheck} style={{ fontSize: '48px', marginBottom: '16px', color: '#10B981' }} />

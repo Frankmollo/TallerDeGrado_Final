@@ -33,6 +33,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { API_URL, apiFetch, resolveMediaUrl } from '../config/api';
 import AIChatbot from '../components/AIChatbot';
+import LoadingState from '../components/LoadingState';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
@@ -288,11 +289,7 @@ const AppDetail: React.FC = () => {
   }, [id, userId, userRole]);
 
   if (loading) {
-    return (
-      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', flex: 1, height: '60vh' }}>
-        <FontAwesomeIcon icon={faSpinner} spin style={{ fontSize: '40px', color: 'var(--primary)' }} />
-      </div>
-    );
+    return <LoadingState variant="detail" message="Cargando detalles de la aplicación..." />;
   }
 
   if (error || !app) {
@@ -550,7 +547,7 @@ const AppDetail: React.FC = () => {
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 380px', gap: '40px', alignItems: 'start' }}>
+      <div className="app-detail-grid">
         <div style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
           {imagesList.length > 0 && (
             <div className="glass-card" style={{ padding: '16px' }}>

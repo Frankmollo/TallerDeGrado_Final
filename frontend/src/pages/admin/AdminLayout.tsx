@@ -1,13 +1,15 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link, Navigate, useLocation, Outlet, useNavigate } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import {
+  faBars,
   faChartLine,
   faShieldHalved,
   faExclamationCircle,
   faSignOutAlt,
   faStore,
+  faTimes,
   faUsers
 } from '@fortawesome/free-solid-svg-icons';
 import { useAuth } from '../../context/AuthContext';
@@ -29,27 +31,49 @@ const AdminLayout: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, logout } = useAuth();
+  const [openDrawerRoute, setOpenDrawerRoute] = useState<string | null>(null);
 
   if (!user || user.rol !== 'ADMIN') {
     return <Navigate to="/login" replace />;
   }
 
+  const currentRoute = `${location.pathname}${location.search}`;
+  const isDrawerOpen = openDrawerRoute === currentRoute;
+
+  const toggleDrawer = () => {
+    setOpenDrawerRoute(isDrawerOpen ? null : currentRoute);
+  };
+
+  const closeDrawer = () => {
+    setOpenDrawerRoute(null);
+  };
+
   const handleLogout = () => {
+    closeDrawer();
     logout();
     navigate('/');
   };
 
   return (
-    <div style={{ display: 'flex', minHeight: '100vh', background: '#0B0F19', color: '#E2E8F0', fontFamily: 'var(--font-sans)' }}>
-      <div style={{
-        width: '280px',
-        background: '#111827',
-        borderRight: '1px solid rgba(255,255,255,0.05)',
-        display: 'flex',
-        flexDirection: 'column'
-      }}>
-        <div style={{ padding: '32px 24px', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
-          <Link to="/admin" style={{ display: 'flex', alignItems: 'center', gap: '12px', textDecoration: 'none', color: 'white' }}>
+    <div className="admin-shell" style={{ background: '#0B0F19', color: '#E2E8F0', fontFamily: 'var(--font-sans)' }}>
+      {isDrawerOpen && (
+        <div
+          className="admin-backdrop"
+          onClick={closeDrawer}
+          aria-hidden="true"
+        />
+      )}
+
+      <aside
+        className={`admin-sidebar${isDrawerOpen ? ' open' : ''}`}
+        style={{
+          background: '#111827',
+          borderRight: '1px solid rgba(255,255,255,0.05)',
+          padding: 0,
+        }}
+      >
+        <div style={{ padding: '24px', borderBottom: '1px solid rgba(255,255,255,0.05)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Link to="/admin" onClick={closeDrawer} style={{ display: 'flex', alignItems: 'center', gap: '12px', textDecoration: 'none', color: 'white' }}>
             <div style={{ background: 'linear-gradient(135deg, #3b82f6, #8b5cf6)', width: '36px', height: '36px', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <FontAwesomeIcon icon={faShieldHalved} style={{ fontSize: '18px', color: 'white' }} />
             </div>
@@ -57,9 +81,17 @@ const AdminLayout: React.FC = () => {
               Nexus<span style={{ color: '#8b5cf6' }}>Admin</span>
             </span>
           </Link>
+          <button
+            type="button"
+            className="admin-mobile-toggle"
+            onClick={closeDrawer}
+            aria-label="Cerrar menú lateral"
+          >
+            <FontAwesomeIcon icon={faTimes} />
+          </button>
         </div>
 
-        <div style={{ padding: '24px 16px', flex: 1, display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        <div style={{ padding: '24px 16px', flex: 1, display: 'flex', flexDirection: 'column', gap: '8px', overflowY: 'auto' }}>
           <p style={{ fontSize: '0.75rem', fontWeight: 600, color: '#64748B', textTransform: 'uppercase', letterSpacing: '1px', marginBottom: '8px', paddingLeft: '12px' }}>
             Menú Principal
           </p>
@@ -69,6 +101,7 @@ const AdminLayout: React.FC = () => {
               <Link
                 key={item.path}
                 to={item.path}
+                onClick={closeDrawer}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -101,6 +134,7 @@ const AdminLayout: React.FC = () => {
         <div style={{ padding: '24px 16px', borderTop: '1px solid rgba(255,255,255,0.05)' }}>
           <Link
             to="/"
+            onClick={closeDrawer}
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -126,6 +160,7 @@ const AdminLayout: React.FC = () => {
             Volver a la Tienda
           </Link>
           <button
+            type="button"
             onClick={handleLogout}
             style={{
               display: 'flex',
@@ -149,9 +184,9 @@ const AdminLayout: React.FC = () => {
             Cerrar Sesión
           </button>
         </div>
-      </div>
+      </aside>
 
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+      <div className="admin-main-wrapper">
         <header style={{
           height: '72px',
           background: 'rgba(17,24,39,0.8)',
@@ -159,19 +194,30 @@ const AdminLayout: React.FC = () => {
           borderBottom: '1px solid rgba(255,255,255,0.05)',
           display: 'flex',
           alignItems: 'center',
-          justifyContent: 'flex-end',
-          padding: '0 32px'
+          justifyContent: 'space-between',
+          padding: '0 24px',
+          gap: '16px',
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+          <button
+            type="button"
+            className="admin-mobile-toggle"
+            onClick={toggleDrawer}
+            aria-label={isDrawerOpen ? 'Cerrar menú de administración' : 'Abrir menú de administración'}
+            aria-expanded={isDrawerOpen}
+          >
+            <FontAwesomeIcon icon={isDrawerOpen ? faTimes : faBars} />
+          </button>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginLeft: 'auto' }}>
             <div style={{ textAlign: 'right' }}>
-              <p style={{ margin: 0, fontSize: '0.85rem', fontWeight: 600, color: 'white' }}>{user?.nombre}</p>
+              <p style={{ margin: 0, fontSize: '0.85rem', fontWeight: 600, color: 'white' }}>{user.nombre}</p>
               <p style={{ margin: 0, fontSize: '0.75rem', color: '#3B82F6', fontWeight: 700, letterSpacing: '0.5px' }}>ADMINISTRADOR</p>
             </div>
-            <div style={{ width: '40px', height: '40px', borderRadius: '50%', background: 'linear-gradient(135deg, #3B82F6, #8B5CF6)', border: '2px solid rgba(255,255,255,0.1)' }}></div>
+            <div style={{ width: '40px', height: '40px', borderRadius: '50%', background: 'linear-gradient(135deg, #3B82F6, #8B5CF6)', border: '2px solid rgba(255,255,255,0.1)' }} />
           </div>
         </header>
 
-        <main style={{ flex: 1, overflowY: 'auto', padding: '32px' }}>
+        <main className="admin-main-content" style={{ overflowY: 'auto' }}>
           <Outlet />
         </main>
       </div>

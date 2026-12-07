@@ -40,6 +40,32 @@ export default defineConfig({
       },
     }),
   ],
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor-charts',
+              test: /node_modules[\\/](recharts|d3-|victory-)/,
+            },
+            {
+              name: 'vendor-markdown',
+              test: /node_modules[\\/](react-markdown|remark-|rehype-|unified|mdast-|micromark|hast-)/,
+            },
+            {
+              name: 'vendor-icons',
+              test: /node_modules[\\/]@fortawesome/,
+            },
+            {
+              name: 'vendor-react',
+              test: /node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)/,
+            },
+          ],
+        },
+      },
+    },
+  },
   server: {
     proxy: {
       '/api': {

@@ -5,6 +5,7 @@ import { faUsers, faBox, faDollarSign, faChartPie } from '@fortawesome/free-soli
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
 import { useAuth } from '../../context/AuthContext';
 import { API_URL, apiFetch } from '../../config/api';
+import LoadingState from '../../components/LoadingState';
 
 interface AdminStats {
   ingresos_totales: number;
@@ -82,7 +83,7 @@ const AdminDashboard: React.FC = () => {
   }, [userId]);
 
   if (loading) {
-    return <div style={{ color: '#94A3B8' }}>Cargando estadísticas globales...</div>;
+    return <LoadingState variant="dashboard" message="Cargando estadísticas globales..." />;
   }
 
   if (error || !stats) {
@@ -139,7 +140,7 @@ const AdminDashboard: React.FC = () => {
         ))}
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
+      <div className="admin-charts-grid">
         <div style={{ background: '#111827', border: '1px solid rgba(255,255,255,0.05)', borderRadius: '16px', padding: '24px' }}>
           <h3 style={{ color: 'white', margin: '0 0 24px 0', fontSize: '1.1rem' }}>Distribución de Usuarios</h3>
           <div style={{ height: '300px' }}>

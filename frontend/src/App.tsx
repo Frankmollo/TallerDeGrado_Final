@@ -1,28 +1,31 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, useLocation, Link, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
-import Home from './pages/Home';
-import Login from './pages/Login';
-import Register from './pages/Register';
-import RecoverPassword from './pages/RecoverPassword';
-import Profile from './pages/Profile';
-import Marketplace from './pages/Marketplace';
-import AppDetail from './pages/AppDetail';
-import UploadApp from './pages/UploadApp';
-import Portfolio from './pages/Portfolio';
-import MyPurchases from './pages/MyPurchases';
-import SalesDashboard from './pages/SalesDashboard';
-import AdminLayout from './pages/admin/AdminLayout';
-import AdminDashboard from './pages/admin/AdminDashboard';
-import AdminApps from './pages/admin/AdminApps';
-import AdminReports from './pages/admin/AdminReports';
-import AdminUsers from './pages/admin/AdminUsers';
-import About from './pages/About';
-import UserGuide from './pages/UserGuide';
-import DemoMode from './pages/DemoMode';
-import Terms from './pages/Terms';
-import Privacy from './pages/Privacy';
+import LoadingState from './components/LoadingState';
+
+const Home = lazy(() => import('./pages/Home'));
+const Login = lazy(() => import('./pages/Login'));
+const Register = lazy(() => import('./pages/Register'));
+const RecoverPassword = lazy(() => import('./pages/RecoverPassword'));
+const Profile = lazy(() => import('./pages/Profile'));
+const Marketplace = lazy(() => import('./pages/Marketplace'));
+const AppDetail = lazy(() => import('./pages/AppDetail'));
+const UploadApp = lazy(() => import('./pages/UploadApp'));
+const Portfolio = lazy(() => import('./pages/Portfolio'));
+const MyPurchases = lazy(() => import('./pages/MyPurchases'));
+const SalesDashboard = lazy(() => import('./pages/SalesDashboard'));
+const AdminLayout = lazy(() => import('./pages/admin/AdminLayout'));
+const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard'));
+const AdminApps = lazy(() => import('./pages/admin/AdminApps'));
+const AdminReports = lazy(() => import('./pages/admin/AdminReports'));
+const AdminUsers = lazy(() => import('./pages/admin/AdminUsers'));
+const About = lazy(() => import('./pages/About'));
+const UserGuide = lazy(() => import('./pages/UserGuide'));
+const DemoMode = lazy(() => import('./pages/DemoMode'));
+const Terms = lazy(() => import('./pages/Terms'));
+const Privacy = lazy(() => import('./pages/Privacy'));
 
 function NotFound() {
   return (
@@ -70,16 +73,18 @@ function MainLayout() {
 
   if (isAdminRoute) {
     return (
-      <Routes>
-        <Route path="/admin" element={<AdminLayout />}>
-          <Route index element={<AdminDashboard />} />
-          <Route path="apps" element={<AdminApps />} />
-          <Route path="reports" element={<AdminReports />} />
-          <Route path="users" element={<AdminUsers />} />
+      <Suspense fallback={<LoadingState variant="page" message="Cargando panel de administración..." />}>
+        <Routes>
+          <Route path="/admin" element={<AdminLayout />}>
+            <Route index element={<AdminDashboard />} />
+            <Route path="apps" element={<AdminApps />} />
+            <Route path="reports" element={<AdminReports />} />
+            <Route path="users" element={<AdminUsers />} />
+            <Route path="*" element={<Navigate to="/admin" replace />} />
+          </Route>
           <Route path="*" element={<Navigate to="/admin" replace />} />
-        </Route>
-        <Route path="*" element={<Navigate to="/admin" replace />} />
-      </Routes>
+        </Routes>
+      </Suspense>
     );
   }
 
@@ -87,27 +92,29 @@ function MainLayout() {
     <div className="app-wrapper">
       <Navbar />
       <main className="main-content">
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/register" element={<Register />} />
-          <Route path="/recover-password" element={<RecoverPassword />} />
-          <Route path="/profile" element={<Profile />} />
-          <Route path="/perfil" element={<Profile />} />
-          <Route path="/marketplace" element={<Marketplace />} />
-          <Route path="/app/:id" element={<AppDetail />} />
-          <Route path="/upload" element={<UploadApp />} />
-          <Route path="/portfolio" element={<Portfolio />} />
-          <Route path="/purchases" element={<MyPurchases />} />
-          <Route path="/compras" element={<MyPurchases />} />
-          <Route path="/sales" element={<SalesDashboard />} />
-          <Route path="/about" element={<About />} />
-          <Route path="/user-guide" element={<UserGuide />} />
-          <Route path="/demo" element={<DemoMode />} />
-          <Route path="/terms" element={<Terms />} />
-          <Route path="/privacy" element={<Privacy />} />
-          <Route path="*" element={<NotFound />} />
-        </Routes>
+        <Suspense fallback={<LoadingState variant="page" />}>
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/login" element={<Login />} />
+            <Route path="/register" element={<Register />} />
+            <Route path="/recover-password" element={<RecoverPassword />} />
+            <Route path="/profile" element={<Profile />} />
+            <Route path="/perfil" element={<Profile />} />
+            <Route path="/marketplace" element={<Marketplace />} />
+            <Route path="/app/:id" element={<AppDetail />} />
+            <Route path="/upload" element={<UploadApp />} />
+            <Route path="/portfolio" element={<Portfolio />} />
+            <Route path="/purchases" element={<MyPurchases />} />
+            <Route path="/compras" element={<MyPurchases />} />
+            <Route path="/sales" element={<SalesDashboard />} />
+            <Route path="/about" element={<About />} />
+            <Route path="/user-guide" element={<UserGuide />} />
+            <Route path="/demo" element={<DemoMode />} />
+            <Route path="/terms" element={<Terms />} />
+            <Route path="/privacy" element={<Privacy />} />
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </Suspense>
       </main>
       <Footer />
     </div>

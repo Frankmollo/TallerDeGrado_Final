@@ -187,22 +187,7 @@ const AIChatbot: React.FC<AIChatbotProps> = ({ appId }) => {
   const isSubmitDisabled = loading || !input.trim();
 
   return (
-    <div
-      style={{
-        position: 'fixed',
-        bottom: '24px',
-        right: '24px',
-        width: '450px',
-        height: '650px',
-        background: 'var(--surface)',
-        borderRadius: '20px',
-        boxShadow: '0 20px 40px rgba(0,0,0,0.5), 0 0 0 1px rgba(139,92,246,0.3)',
-        display: 'flex',
-        flexDirection: 'column',
-        zIndex: 1000,
-        overflow: 'hidden',
-      }}
-    >
+    <div className="chatbot-panel">
       <div
         style={{
           background: 'var(--gradient)',

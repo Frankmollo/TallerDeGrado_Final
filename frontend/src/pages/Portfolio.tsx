@@ -23,6 +23,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons';
 import { useAuth } from '../context/AuthContext';
 import { API_URL, apiFetch } from '../config/api';
+import LoadingState from '../components/LoadingState';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
@@ -497,8 +498,11 @@ const Portfolio: React.FC = () => {
         )}
       </div>
 
-      <div className="glass-card" style={{ padding: 0, overflow: 'hidden' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+      {loading ? (
+        <LoadingState variant="table" message="Cargando tus aplicaciones..." />
+      ) : (
+      <div className="glass-card table-scroll-wrapper" style={{ padding: 0 }}>
+        <table style={{ width: '100%', minWidth: '720px', borderCollapse: 'collapse', textAlign: 'left' }}>
           <thead>
             <tr style={{ background: 'var(--surface-hover)', borderBottom: '1px solid var(--border-color)' }}>
               {['Aplicación', 'Tecnologías', 'Estado', 'Visitas', 'Ventas', 'Ingresos', 'Acciones'].map(heading => (
@@ -509,14 +513,7 @@ const Portfolio: React.FC = () => {
             </tr>
           </thead>
           <tbody>
-            {loading ? (
-              <tr>
-                <td colSpan={7} style={{ padding: '40px', textAlign: 'center', color: 'var(--text-secondary)' }}>
-                  <FontAwesomeIcon icon={faSpinner} spin style={{ marginRight: '10px' }} />
-                  Cargando tus aplicaciones...
-                </td>
-              </tr>
-            ) : apps.length === 0 ? (
+            {apps.length === 0 ? (
               <tr>
                 <td colSpan={7} style={{ padding: '60px', textAlign: 'center' }}>
                   <FontAwesomeIcon icon={faBoxOpen} style={{ fontSize: '40px', color: 'var(--text-secondary)', marginBottom: '16px', display: 'block' }} />
@@ -626,6 +623,7 @@ const Portfolio: React.FC = () => {
           </tbody>
         </table>
       </div>
+      )}
 
       {editApp && (
         <div style={{
@@ -663,7 +661,7 @@ const Portfolio: React.FC = () => {
                 onChange={e => setEditForm(prev => ({ ...prev, descripcion: e.target.value }))}
               />
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+            <div className="two-col-grid">
               <div className="form-group" style={{ marginBottom: 0 }}>
                 <label className="form-label">Precio (Bs.)</label>
                 <input

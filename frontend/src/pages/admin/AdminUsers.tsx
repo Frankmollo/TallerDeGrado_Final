@@ -15,6 +15,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons';
 import { useAuth } from '../../context/AuthContext';
 import { API_URL, apiFetch } from '../../config/api';
+import LoadingState from '../../components/LoadingState';
 
 interface AdminUserRecord {
   id: number;
@@ -89,7 +90,7 @@ const AdminUsers: React.FC = () => {
 
   return (
     <div className="animate-fade-in" style={{ maxWidth: '1200px', margin: '0 auto' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '32px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '32px', flexWrap: 'wrap', gap: '16px' }}>
         <div>
           <h1 style={{ fontSize: '2rem', fontWeight: 800, margin: '0 0 8px 0', color: 'white' }}>Gestión de Usuarios</h1>
           <p style={{ color: '#94A3B8', margin: 0 }}>Visualiza y audita a los compradores y vendedores registrados.</p>
@@ -107,8 +108,11 @@ const AdminUsers: React.FC = () => {
         </div>
       </div>
 
-      <div style={{ background: '#111827', border: '1px solid rgba(255,255,255,0.05)', borderRadius: '16px', overflow: 'hidden' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+      {loading ? (
+        <LoadingState variant="table" message="Cargando usuarios..." />
+      ) : (
+      <div className="table-scroll-wrapper" style={{ background: '#111827', border: '1px solid rgba(255,255,255,0.05)', borderRadius: '16px' }}>
+        <table style={{ width: '100%', minWidth: '640px', borderCollapse: 'collapse', textAlign: 'left' }}>
           <thead>
             <tr style={{ background: 'rgba(255,255,255,0.02)', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
               <th style={{ padding: '16px 24px', color: '#94A3B8', fontWeight: 600, fontSize: '0.85rem', textTransform: 'uppercase' }}>Usuario</th>
@@ -118,9 +122,7 @@ const AdminUsers: React.FC = () => {
             </tr>
           </thead>
           <tbody>
-            {loading ? (
-              <tr><td colSpan={4} style={{ padding: '32px', textAlign: 'center', color: '#64748B' }}>Cargando usuarios...</td></tr>
-            ) : filteredUsers.length === 0 ? (
+            {filteredUsers.length === 0 ? (
               <tr><td colSpan={4} style={{ padding: '32px', textAlign: 'center', color: '#64748B' }}>No se encontraron usuarios.</td></tr>
             ) : (
               filteredUsers.map(record => (
@@ -169,6 +171,7 @@ const AdminUsers: React.FC = () => {
           </tbody>
         </table>
       </div>
+      )}
 
       {selectedUser && (
         <div style={{
