@@ -9,34 +9,34 @@ import {
 
 const pageStyle: React.CSSProperties = {
   padding: '4rem 2rem',
-  maxWidth: '800px',
+  maxWidth: '860px',
   margin: '0 auto',
-  color: '#e2e8f0',
+  color: 'var(--text-primary)',
 };
 
 const titleStyle: React.CSSProperties = {
   textAlign: 'center',
   marginBottom: '3rem',
-  fontSize: '2.5rem',
-  color: '#38bdf8',
+  fontSize: '2.4rem',
+  color: 'var(--text-primary)',
 };
 
 const sectionStyle: React.CSSProperties = {
-  marginBottom: '3rem',
+  marginBottom: '2.5rem',
 };
 
 const headingStyle: React.CSSProperties = {
-  fontSize: '1.8rem',
-  color: '#f8fafc',
-  borderBottom: '2px solid #1e293b',
-  paddingBottom: '0.5rem',
+  fontSize: '1.5rem',
+  color: 'var(--text-primary)',
+  borderBottom: '1px solid var(--border-color)',
+  paddingBottom: '0.6rem',
   marginBottom: '1rem',
 };
 
 const paragraphStyle: React.CSSProperties = {
-  fontSize: '1.1rem',
+  fontSize: '1.05rem',
   lineHeight: '1.8',
-  color: '#cbd5e1',
+  color: 'var(--text-secondary)',
 };
 
 const Terms: React.FC = () => {

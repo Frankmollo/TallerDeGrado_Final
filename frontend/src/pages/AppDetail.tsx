@@ -443,16 +443,17 @@ const AppDetail: React.FC = () => {
       )}
 
       <div style={{ marginBottom: '48px' }}>
-        <h1 style={{
-          fontSize: 'clamp(2.5rem, 5vw, 3.8rem)',
-          fontWeight: 800,
-          marginBottom: '20px',
-          lineHeight: 1.1,
-          background: 'linear-gradient(to right, #ffffff, #a78bfa)',
-          WebkitBackgroundClip: 'text',
-          WebkitTextFillColor: 'transparent',
-          letterSpacing: '-1px'
-        }}>
+        <h1
+          className="text-gradient"
+          style={{
+            fontSize: 'clamp(2.4rem, 5vw, 3.6rem)',
+            fontWeight: 800,
+            marginBottom: '20px',
+            lineHeight: 1.12,
+            letterSpacing: '-1px',
+            display: 'inline-block',
+          }}
+        >
           {app.titulo}
         </h1>
 
@@ -729,7 +730,7 @@ const AppDetail: React.FC = () => {
                       <span style={{ background: 'rgba(59,130,246,0.12)', color: '#60a5fa', border: '1px solid rgba(59,130,246,0.25)', borderRadius: '8px', padding: '6px 12px', fontSize: '0.85rem', fontWeight: 600 }}>
                         {structureData.estructura.total_archivos} archivos
                       </span>
-                      <span style={{ background: 'rgba(139,92,246,0.12)', color: '#c4b5fd', border: '1px solid rgba(139,92,246,0.25)', borderRadius: '8px', padding: '6px 12px', fontSize: '0.85rem', fontWeight: 600 }}>
+                      <span style={{ background: 'rgba(139,92,246,0.12)', color: 'var(--accent)', border: '1px solid rgba(139,92,246,0.25)', borderRadius: '8px', padding: '6px 12px', fontSize: '0.85rem', fontWeight: 600 }}>
                         Tamaño total: {formatFileSize(structureData.estructura.tamano_total_bytes)}
                       </span>
                     </div>

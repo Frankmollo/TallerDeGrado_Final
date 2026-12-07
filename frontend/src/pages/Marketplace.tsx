@@ -578,7 +578,7 @@ const Marketplace: React.FC = () => {
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '-20px', marginBottom: '16px' }}>
           <span style={{
             background: 'rgba(139, 92, 246, 0.1)',
-            color: '#c4b5fd',
+            color: 'var(--accent)',
             padding: '6px 14px',
             borderRadius: '20px',
             border: '1px solid rgba(139, 92, 246, 0.2)',
@@ -681,7 +681,7 @@ const Marketplace: React.FC = () => {
                           padding: '8px 10px',
                           marginBottom: '14px',
                           fontSize: '0.82rem',
-                          color: '#c4b5fd',
+                          color: 'var(--accent)',
                           display: 'flex',
                           gap: '7px',
                           alignItems: 'flex-start'
