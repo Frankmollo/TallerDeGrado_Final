@@ -175,12 +175,13 @@ const Navbar: React.FC = () => {
                       position: 'absolute',
                       top: '120%',
                       right: 0,
-                      width: '300px',
-                      background: '#111827',
+                      width: '320px',
+                      background: 'var(--surface-color)',
+                      color: 'var(--text-primary)',
                       border: '1px solid var(--border-color)',
-                      borderRadius: '12px',
+                      borderRadius: '14px',
                       padding: '16px',
-                      boxShadow: '0 10px 30px rgba(0,0,0,0.8)',
+                      boxShadow: 'var(--card-shadow)',
                       zIndex: 100,
                     }}
                   >
@@ -188,6 +189,7 @@ const Navbar: React.FC = () => {
                       style={{
                         margin: '0 0 12px 0',
                         fontSize: '1rem',
+                        color: 'var(--text-primary)',
                         borderBottom: '1px solid var(--border-color)',
                         paddingBottom: '8px',
                       }}
@@ -212,10 +214,10 @@ const Navbar: React.FC = () => {
                           <div
                             key={n.id}
                             style={{
-                              background: n.leido ? 'transparent' : 'rgba(139, 92, 246, 0.2)',
+                              background: n.leido ? 'var(--bg-color)' : 'var(--pill-bg)',
                               border: n.leido
-                                ? '1px solid transparent'
-                                : '1px solid rgba(139, 92, 246, 0.4)',
+                                ? '1px solid var(--border-color)'
+                                : '1px solid rgba(59, 130, 246, 0.35)',
                               padding: '10px',
                               borderRadius: '8px',
                               position: 'relative',
@@ -268,9 +270,9 @@ const Navbar: React.FC = () => {
                         style={{
                           marginTop: '12px',
                           width: '100%',
-                          background: 'rgba(59, 130, 246, 0.1)',
-                          border: '1px solid #3b82f6',
-                          color: '#60A5FA',
+                          background: 'var(--pill-bg)',
+                          border: '1px solid var(--primary)',
+                          color: 'var(--primary)',
                           padding: '8px',
                           borderRadius: '8px',
                           cursor: 'pointer',
