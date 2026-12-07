@@ -577,7 +577,7 @@ const AppDetail: React.FC = () => {
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-secondary)', fontSize: '0.95rem', marginLeft: '8px' }}>
             <FontAwesomeIcon icon={faStar} style={{ color: hasReviews ? '#fbbf24' : 'var(--text-secondary)' }} />
-            <span style={{ color: hasReviews ? '#fff' : 'var(--text-secondary)', fontWeight: 600 }}>{ratingText}</span>
+            <span className="font-mono" style={{ color: hasReviews ? 'var(--text-primary)' : 'var(--text-secondary)', fontWeight: 700 }}>{ratingText}</span>
           </div>
         </div>
 
@@ -587,16 +587,15 @@ const AppDetail: React.FC = () => {
               key={`${tech}-${idx}`}
               style={{
                 background: 'var(--surface-hover)',
-                color: '#e5e7eb',
+                color: 'var(--text-primary)',
                 padding: '8px 16px',
                 borderRadius: '8px',
                 fontSize: '0.9rem',
-                fontWeight: 500,
+                fontWeight: 600,
                 border: '1px solid var(--border-color)',
                 display: 'flex',
                 alignItems: 'center',
-                gap: '8px',
-                boxShadow: '0 2px 4px rgba(0,0,0,0.2)'
+                gap: '8px'
               }}
             >
               <FontAwesomeIcon icon={faMicrochip} style={{ color: 'var(--primary)' }} />
@@ -701,7 +700,7 @@ const AppDetail: React.FC = () => {
           )}
 
           <div className="glass-card">
-            <h3 style={{ marginBottom: '20px', fontSize: '1.5rem', color: '#fff', display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <h3 style={{ marginBottom: '20px', fontSize: '1.5rem', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '10px' }}>
               <FontAwesomeIcon icon={faBoxOpen} color="var(--primary)" /> Acerca de esta aplicación
             </h3>
             <p style={{ color: 'var(--text-secondary)', fontSize: '1.1rem', lineHeight: '1.8', whiteSpace: 'pre-line', margin: 0 }}>
@@ -741,7 +740,7 @@ const AppDetail: React.FC = () => {
 
           <div className="glass-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', marginBottom: '20px' }}>
-              <h3 style={{ margin: 0, fontSize: '1.4rem', color: '#fff', display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <h3 style={{ margin: 0, fontSize: '1.4rem', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <FontAwesomeIcon icon={faFolderOpen} color="var(--primary)" /> Arquitectura, Calidad y Versiones
               </h3>
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
