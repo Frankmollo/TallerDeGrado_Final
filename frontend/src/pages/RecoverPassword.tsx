@@ -16,7 +16,7 @@ import { API_URL } from '../config/api';
 
 type Step = 'email' | 'code' | 'done';
 
-const inputIconStyle: React.CSSProperties = {
+const inputIconStyle: React.ComponentProps<typeof FontAwesomeIcon>['style'] = {
   position: 'absolute',
   left: '16px',
   top: '50%',

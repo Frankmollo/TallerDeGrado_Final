@@ -169,18 +169,25 @@ const AppDetail: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
+  const userId = user?.id;
+  const userRole = user?.rol;
   const [app, setApp] = useState<AppDetailData | null>(null);
   const [vendedor, setVendedor] = useState<Vendedor | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loadedId, setLoadedId] = useState<string | undefined>(undefined);
   const [error, setError] = useState('');
-  const [showCanceledBanner, setShowCanceledBanner] = useState(searchParams.get('canceled') === 'true');
 
   const [reviews, setReviews] = useState<ReviewItem[]>([]);
   const [structureData, setStructureData] = useState<AppStructurePayload | null>(null);
-  const [activeArchTab, setActiveArchTab] = useState<ArchitectureTab>('structure');
+  const [activeArchTabState, setActiveArchTabState] = useState<{ appId?: string; tab: ArchitectureTab }>({
+    appId: id,
+    tab: 'structure'
+  });
   const [loadingPurchase, setLoadingPurchase] = useState(false);
 
-  const [activeImage, setActiveImage] = useState(0);
+  const [activeImageState, setActiveImageState] = useState<{ appId?: string; index: number }>({
+    appId: id,
+    index: 0
+  });
   const [imagesList, setImagesList] = useState<string[]>([]);
 
   const [showDocModal, setShowDocModal] = useState(false);
@@ -190,14 +197,12 @@ const AppDetail: React.FC = () => {
   const [reportDescripcion, setReportDescripcion] = useState('');
   const [reporting, setReporting] = useState(false);
 
-  useEffect(() => {
-    if (searchParams.get('canceled') === 'true') {
-      setShowCanceledBanner(true);
-    }
-  }, [searchParams]);
+  const loading = loadedId !== id;
+  const showCanceledBanner = searchParams.get('canceled') === 'true';
+  const activeImage = activeImageState.appId === id ? activeImageState.index : 0;
+  const activeArchTab = activeArchTabState.appId === id ? activeArchTabState.tab : 'structure';
 
   const handleDismissCanceledBanner = () => {
-    setShowCanceledBanner(false);
     const nextParams = new URLSearchParams(searchParams);
     nextParams.delete('canceled');
     setSearchParams(nextParams, { replace: true });
@@ -206,19 +211,9 @@ const AppDetail: React.FC = () => {
   useEffect(() => {
     let isCancelled = false;
 
-    setLoading(true);
-    setError('');
-    setActiveImage(0);
-    setImagesList([]);
-    setApp(null);
-    setVendedor(null);
-    setReviews([]);
-    setStructureData(null);
-    setActiveArchTab('structure');
-
     const fetchData = async () => {
       try {
-        const url = user ? `${API_URL}/apps/${id}?usuario_id=${user.id}` : `${API_URL}/apps/${id}`;
+        const url = userId ? `${API_URL}/apps/${id}?usuario_id=${userId}` : `${API_URL}/apps/${id}`;
         const [resApp, resStructure] = await Promise.all([
           apiFetch(url),
           apiFetch(`${API_URL}/apps/${id}/structure`)
@@ -228,6 +223,7 @@ const AppDetail: React.FC = () => {
         const dataApp: AppDetailData = await resApp.json();
         if (isCancelled) return;
 
+        setError('');
         setApp(dataApp);
         setImagesList(parseGalleryImages(dataApp.imagenes, dataApp.imagenes_urls, dataApp.url_manual));
 
@@ -236,6 +232,8 @@ const AppDetail: React.FC = () => {
           if (!isCancelled) {
             setStructureData(parsedStructure);
           }
+        } else {
+          setStructureData(null);
         }
 
         const [resVend, resReviews] = await Promise.all([
@@ -243,38 +241,51 @@ const AppDetail: React.FC = () => {
           fetch(`${API_URL}/reviews/${dataApp.id}`)
         ]);
 
-        if (!isCancelled && resVend.ok) {
-          setVendedor(await resVend.json());
+        if (!isCancelled) {
+          if (resVend.ok) {
+            setVendedor(await resVend.json());
+          } else {
+            setVendedor(null);
+          }
         }
 
-        if (!isCancelled && resReviews.ok) {
-          const reviewsData = await resReviews.json();
-          setReviews(Array.isArray(reviewsData) ? reviewsData : []);
+        if (!isCancelled) {
+          if (resReviews.ok) {
+            const reviewsData = await resReviews.json();
+            setReviews(Array.isArray(reviewsData) ? reviewsData : []);
+          } else {
+            setReviews([]);
+          }
         }
       } catch (err: unknown) {
         if (!isCancelled) {
+          setApp(null);
+          setImagesList([]);
+          setVendedor(null);
+          setReviews([]);
+          setStructureData(null);
           setError(err instanceof Error ? err.message : 'Error al cargar la aplicación');
         }
       } finally {
         if (!isCancelled) {
-          setLoading(false);
+          setLoadedId(id);
         }
       }
     };
 
-    fetchData();
+    void fetchData();
 
-    if (user && user.rol === 'COMPRADOR' && id) {
+    if (userId && userRole === 'COMPRADOR' && id) {
       const numericId = parseInt(id, 10);
       if (!Number.isNaN(numericId)) {
-        trackBuyerAction(user.id, numericId, 'visita');
+        trackBuyerAction(userId, numericId, 'visita');
       }
     }
 
     return () => {
       isCancelled = true;
     };
-  }, [id]);
+  }, [id, userId, userRole]);
 
   if (loading) {
     return (
@@ -301,13 +312,13 @@ const AppDetail: React.FC = () => {
 
   const handleNextImage = () => {
     if (imagesList.length > 0) {
-      setActiveImage(prev => (prev + 1) % imagesList.length);
+      setActiveImageState({ appId: id, index: (activeImage + 1) % imagesList.length });
     }
   };
 
   const handlePrevImage = () => {
     if (imagesList.length > 0) {
-      setActiveImage(prev => (prev - 1 + imagesList.length) % imagesList.length);
+      setActiveImageState({ appId: id, index: (activeImage - 1 + imagesList.length) % imagesList.length });
     }
   };
 
@@ -611,7 +622,7 @@ const AppDetail: React.FC = () => {
                   {imagesList.map((img, idx) => (
                     <div
                       key={idx}
-                      onClick={() => setActiveImage(idx)}
+                      onClick={() => setActiveImageState({ appId: id, index: idx })}
                       style={{
                         width: '80px',
                         height: '60px',
@@ -688,7 +699,7 @@ const AppDetail: React.FC = () => {
                     <button
                       key={tab.key}
                       type="button"
-                      onClick={() => setActiveArchTab(tab.key)}
+                      onClick={() => setActiveArchTabState({ appId: id, tab: tab.key })}
                       style={{
                         display: 'inline-flex',
                         alignItems: 'center',

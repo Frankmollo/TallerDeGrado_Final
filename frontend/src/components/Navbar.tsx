@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
@@ -28,25 +28,25 @@ function renderNotificationMessage(message?: string | null) {
 
 const Navbar: React.FC = () => {
   const { user, logout, notifications, unreadCount, markAsRead, requestPushPermission } = useAuth();
-  const [showNotifs, setShowNotifs] = useState(false);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const navigate = useNavigate();
+  const location = useLocation();
+  const currentRoute = `${location.pathname}${location.search}`;
+  const [openNotifsRoute, setOpenNotifsRoute] = useState<string | null>(null);
+  const [openMenuRoute, setOpenMenuRoute] = useState<string | null>(null);
   const [pushEnabled, setPushEnabled] = useState(
     'Notification' in window && Notification.permission === 'granted'
   );
-  const navigate = useNavigate();
-  const location = useLocation();
 
-  useEffect(() => {
-    setMobileMenuOpen(false);
-    setShowNotifs(false);
-  }, [location.pathname, location.search]);
+  const showNotifs = openNotifsRoute === currentRoute;
+  const mobileMenuOpen = openMenuRoute === currentRoute;
 
   const closeMobileMenu = () => {
-    setMobileMenuOpen(false);
+    setOpenMenuRoute(null);
   };
 
   const handleLogout = () => {
     closeMobileMenu();
+    setOpenNotifsRoute(null);
     logout();
     navigate('/');
   };
@@ -100,7 +100,9 @@ const Navbar: React.FC = () => {
               <div style={{ position: 'relative' }}>
                 <button
                   className="btn btn-outline btn-sm"
-                  onClick={() => setShowNotifs((prev) => !prev)}
+                  onClick={() =>
+                    setOpenNotifsRoute((prev) => (prev === currentRoute ? null : currentRoute))
+                  }
                   style={{
                     position: 'relative',
                     border: 'none',
@@ -273,7 +275,7 @@ const Navbar: React.FC = () => {
         <button
           type="button"
           className="mobile-menu-toggle"
-          onClick={() => setMobileMenuOpen((prev) => !prev)}
+          onClick={() => setOpenMenuRoute((prev) => (prev === currentRoute ? null : currentRoute))}
           aria-label={mobileMenuOpen ? 'Cerrar menú' : 'Abrir menú'}
           aria-expanded={mobileMenuOpen}
         >

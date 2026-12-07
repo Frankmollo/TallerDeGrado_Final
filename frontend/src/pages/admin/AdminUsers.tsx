@@ -39,47 +39,46 @@ const formatDate = (value?: string | null): string => {
 
 const AdminUsers: React.FC = () => {
   const { user } = useAuth();
+  const userId = user?.id ?? null;
   const [users, setUsers] = useState<AdminUserRecord[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loadedUserId, setLoadedUserId] = useState<number | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedUser, setSelectedUser] = useState<AdminUserRecord | null>(null);
 
+  const loading = userId !== null && loadedUserId !== userId;
+
   useEffect(() => {
-    if (!user) {
-      setLoading(false);
+    if (userId === null) {
       return;
     }
 
     let isCancelled = false;
-    setLoading(true);
 
-    apiFetch(`${API_URL}/admin/usuarios`)
-      .then(async res => {
-        if (!res.ok) return [];
-        const data = await res.json();
-        return Array.isArray(data) ? (data as AdminUserRecord[]) : [];
-      })
-      .then(data => {
+    const loadUsers = async () => {
+      try {
+        const res = await apiFetch(`${API_URL}/admin/usuarios`);
+        const data = res.ok ? await res.json() : [];
         if (!isCancelled) {
-          setUsers(data);
+          setUsers(Array.isArray(data) ? (data as AdminUserRecord[]) : []);
         }
-      })
-      .catch(err => {
+      } catch (err) {
         console.error(err);
         if (!isCancelled) {
           setUsers([]);
         }
-      })
-      .finally(() => {
+      } finally {
         if (!isCancelled) {
-          setLoading(false);
+          setLoadedUserId(userId);
         }
-      });
+      }
+    };
+
+    void loadUsers();
 
     return () => {
       isCancelled = true;
     };
-  }, [user]);
+  }, [userId]);
 
   const normalizedQuery = searchTerm.toLowerCase();
   const filteredUsers = users.filter(record =>

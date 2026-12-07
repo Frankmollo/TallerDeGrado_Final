@@ -36,49 +36,50 @@ interface KpiItem {
 
 const AdminDashboard: React.FC = () => {
   const { user } = useAuth();
+  const userId = user?.id ?? null;
   const [stats, setStats] = useState<AdminStats | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loadedUserId, setLoadedUserId] = useState<number | null>(null);
   const [error, setError] = useState('');
 
+  const loading = userId !== null && loadedUserId !== userId;
+
   useEffect(() => {
-    if (!user) {
-      setLoading(false);
+    if (userId === null) {
       return;
     }
 
     let isCancelled = false;
-    setLoading(true);
-    setError('');
 
-    apiFetch(`${API_URL}/admin/stats`)
-      .then(async res => {
+    const loadStats = async () => {
+      try {
+        const res = await apiFetch(`${API_URL}/admin/stats`);
         if (!res.ok) {
           throw new Error('No se pudieron cargar las estadísticas globales.');
         }
-        return (await res.json()) as AdminStats;
-      })
-      .then(data => {
+        const data = (await res.json()) as AdminStats;
         if (!isCancelled) {
+          setError('');
           setStats(data);
         }
-      })
-      .catch((err: unknown) => {
+      } catch (err: unknown) {
         console.error(err);
         if (!isCancelled) {
           setStats(null);
           setError(err instanceof Error ? err.message : 'Error al cargar las estadísticas.');
         }
-      })
-      .finally(() => {
+      } finally {
         if (!isCancelled) {
-          setLoading(false);
+          setLoadedUserId(userId);
         }
-      });
+      }
+    };
+
+    void loadStats();
 
     return () => {
       isCancelled = true;
     };
-  }, [user]);
+  }, [userId]);
 
   if (loading) {
     return <div style={{ color: '#94A3B8' }}>Cargando estadísticas globales...</div>;

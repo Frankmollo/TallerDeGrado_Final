@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faSearch,
@@ -47,37 +47,50 @@ const formatDate = (value?: string | null): string => {
 
 const AdminApps: React.FC = () => {
   const { user } = useAuth();
+  const userId = user?.id ?? null;
   const [apps, setApps] = useState<AdminAppItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('TODAS');
   const [updatingId, setUpdatingId] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
 
-  const fetchApps = useCallback(() => {
-    if (!user) {
-      setLoading(false);
+  const requestKey = userId !== null ? `${userId}:${reloadKey}` : null;
+  const loading = requestKey !== null && loadedKey !== requestKey;
+
+  useEffect(() => {
+    if (!requestKey) {
       return;
     }
 
-    setLoading(true);
-    apiFetch(`${API_URL}/admin/apps`)
-      .then(async res => {
-        if (!res.ok) return [];
-        const data = await res.json();
-        return Array.isArray(data) ? (data as AdminAppItem[]) : [];
-      })
-      .then(setApps)
-      .catch(err => {
-        console.error(err);
-        setApps([]);
-      })
-      .finally(() => setLoading(false));
-  }, [user]);
+    let isCancelled = false;
 
-  useEffect(() => {
-    fetchApps();
-  }, [fetchApps]);
+    const loadApps = async () => {
+      try {
+        const res = await apiFetch(`${API_URL}/admin/apps`);
+        const data = res.ok ? await res.json() : [];
+        if (!isCancelled) {
+          setApps(Array.isArray(data) ? (data as AdminAppItem[]) : []);
+        }
+      } catch (err) {
+        console.error(err);
+        if (!isCancelled) {
+          setApps([]);
+        }
+      } finally {
+        if (!isCancelled) {
+          setLoadedKey(requestKey);
+        }
+      }
+    };
+
+    void loadApps();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [requestKey]);
 
   const toggleSello = async (appId: number, currentSello: boolean) => {
     if (!user) return;
@@ -88,7 +101,7 @@ const AdminApps: React.FC = () => {
     try {
       const res = await apiFetch(`${API_URL}/admin/apps/${appId}/sello`, { method: 'PUT' });
       if (res.ok) {
-        fetchApps();
+        setReloadKey(prev => prev + 1);
       } else {
         setErrorMsg('No se pudo actualizar el Sello de Calidad.');
       }

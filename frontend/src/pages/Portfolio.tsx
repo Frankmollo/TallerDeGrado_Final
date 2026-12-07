@@ -109,8 +109,10 @@ const renderStatusBadge = (estado: string) => {
 
 const Portfolio: React.FC = () => {
   const { user } = useAuth();
+  const sellerId = user && user.rol === 'VENDEDOR' ? user.id : null;
   const [apps, setApps] = useState<PortfolioApp[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(sellerId !== null);
+  const [reloadKey, setReloadKey] = useState(0);
   const [toast, setToast] = useState('');
   const [toastErr, setToastErr] = useState('');
 
@@ -152,30 +154,46 @@ const Portfolio: React.FC = () => {
     }, 3500);
   }, []);
 
-  const fetchPortfolio = useCallback(async () => {
-    if (!user || user.rol !== 'VENDEDOR') {
-      setLoading(false);
+  const fetchPortfolio = useCallback(() => {
+    setReloadKey(prev => prev + 1);
+  }, []);
+
+  useEffect(() => {
+    if (sellerId === null) {
       return;
     }
 
-    try {
-      const res = await apiFetch(`${API_URL}/apps/portfolio/${user.id}`);
-      if (res.ok) {
-        const data = await res.json();
-        setApps(Array.isArray(data) ? data : []);
-      } else {
-        showToast('Error al cargar el portafolio', true);
-      }
-    } catch {
-      showToast('Error de conexión al cargar el portafolio', true);
-    } finally {
-      setLoading(false);
-    }
-  }, [user, showToast]);
+    let isCancelled = false;
 
-  useEffect(() => {
-    fetchPortfolio();
-  }, [fetchPortfolio]);
+    const loadPortfolio = async () => {
+      try {
+        const res = await apiFetch(`${API_URL}/apps/portfolio/${sellerId}`);
+        if (isCancelled) return;
+        if (res.ok) {
+          const data = await res.json();
+          if (!isCancelled) {
+            setApps(Array.isArray(data) ? data : []);
+          }
+        } else {
+          showToast('Error al cargar el portafolio', true);
+        }
+      } catch {
+        if (!isCancelled) {
+          showToast('Error de conexión al cargar el portafolio', true);
+        }
+      } finally {
+        if (!isCancelled) {
+          setLoading(false);
+        }
+      }
+    };
+
+    void loadPortfolio();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [sellerId, reloadKey, showToast]);
 
   if (!user || user.rol !== 'VENDEDOR') return <Navigate to="/marketplace" />;
 

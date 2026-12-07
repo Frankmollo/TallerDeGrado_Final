@@ -91,22 +91,55 @@ const parseTechnologies = (tecnologia?: string | null): string[] =>
     .map(item => item.trim())
     .filter(Boolean);
 
+const resolveOrderingFromParam = (sortParam: string): string => {
+  if (sortParam === 'top') return 'valoracion_desc';
+  if (
+    sortParam === 'fecha_desc' ||
+    sortParam === 'precio_asc' ||
+    sortParam === 'precio_desc' ||
+    sortParam === 'valoracion_desc'
+  ) {
+    return sortParam;
+  }
+  return 'fecha_desc';
+};
+
 const Marketplace: React.FC = () => {
   const { user, updateLocalUser } = useAuth();
+  const userId = user?.id;
+  const userRole = user?.rol;
+  const userConsultasIa = user?.consultas_ia ?? 0;
+  const hasUser = Boolean(user);
   const [searchParams] = useSearchParams();
   const qParam = searchParams.get('q') || '';
   const sortParam = searchParams.get('sort') || '';
   const categoryParam = searchParams.get('category') || '';
 
-  const [searchTerm, setSearchTerm] = useState(qParam);
-  const [debouncedSearch, setDebounced] = useState(qParam);
-  const [categoriaId, setCategoriaId] = useState('');
+  const [searchDraft, setSearchDraft] = useState<{ q: string; value: string }>({
+    q: qParam,
+    value: qParam
+  });
+  const [debouncedDraft, setDebouncedDraft] = useState<{ q: string; value: string }>({
+    q: qParam,
+    value: qParam
+  });
+  const [categorySelection, setCategorySelection] = useState<{ param: string; value: string } | null>(null);
   const [categorias, setCategorias] = useState<Categoria[]>([]);
   const [apps, setApps] = useState<AppItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loadedCatalogKey, setLoadedCatalogKey] = useState<string | null>(null);
+  const [aiRequest, setAiRequest] = useState<{
+    query: string;
+    nonce: number;
+    userId: number;
+    nextConsultasIa: number | null;
+  } | null>(null);
+  const [loadedAiNonce, setLoadedAiNonce] = useState<number | null>(null);
   const [isAiSearch, setIsAiSearch] = useState(false);
-  const [searchTrigger, setSearchTrigger] = useState(0);
-  const [ordering, setOrdering] = useState(sortParam === 'top' ? 'valoracion_desc' : 'fecha_desc');
+  const defaultOrdering = resolveOrderingFromParam(sortParam);
+  const [orderingDraft, setOrderingDraft] = useState<{ sort: string; value: string }>({
+    sort: sortParam,
+    value: defaultOrdering
+  });
   const [soloGradoA, setSoloGradoA] = useState(false);
 
   const [isListening, setIsListening] = useState(false);
@@ -114,8 +147,42 @@ const Marketplace: React.FC = () => {
   const voiceSearchTimerRef = useRef<number | null>(null);
 
   const [recommendations, setRecommendations] = useState<AppItem[]>([]);
-  const [loadingRec, setLoadingRec] = useState(false);
   const [showRecommendations, setShowRecommendations] = useState(false);
+  const [recNonce, setRecNonce] = useState(0);
+  const [loadedRecKey, setLoadedRecKey] = useState<string | null>(null);
+
+  const searchTerm = searchDraft.q === qParam ? searchDraft.value : qParam;
+  const debouncedSearch = debouncedDraft.q === qParam ? debouncedDraft.value : qParam;
+  const ordering = orderingDraft.sort === sortParam ? orderingDraft.value : defaultOrdering;
+
+  const matchedCategoryId = (() => {
+    if (!categoryParam || categorias.length === 0) return '';
+    const normalized = categoryParam.trim().toLowerCase();
+    const matched = categorias.find(c => c.nombre.toLowerCase().includes(normalized));
+    return matched ? String(matched.id) : '';
+  })();
+
+  const categoriaId =
+    categorySelection && categorySelection.param === categoryParam
+      ? categorySelection.value
+      : matchedCategoryId;
+
+  const catalogQueryString = (() => {
+    const params = new URLSearchParams();
+    if (!isAiSearch && debouncedSearch) params.append('q', debouncedSearch);
+    if (categoriaId) params.append('categoria_id', categoriaId);
+    if (ordering) params.append('ordering', ordering);
+    if (soloGradoA) params.append('solo_grado_a', 'true');
+    if (userId) params.append('usuario_id', userId.toString());
+    return params.toString();
+  })();
+
+  const showingAiResults = aiRequest !== null;
+  const aiLoading = aiRequest !== null && loadedAiNonce !== aiRequest.nonce;
+  const loading = aiLoading || (!showingAiResults && loadedCatalogKey !== catalogQueryString);
+  const activeRecKey =
+    showRecommendations && userRole === 'COMPRADOR' && userId ? `${userId}:${recNonce}` : null;
+  const loadingRec = activeRecKey !== null && loadedRecKey !== activeRecKey;
 
   useEffect(() => {
     const speechWindow = window as WindowWithSpeechRecognition;
@@ -133,16 +200,24 @@ const Marketplace: React.FC = () => {
 
     recognition.onresult = (event: SpeechRecognitionEventLike) => {
       const transcript = event.results[0]?.[0]?.transcript || '';
-      setSearchTerm(transcript);
+      setSearchDraft({ q: qParam, value: transcript });
       if (isAiSearch) {
-        if (voiceSearchTimerRef.current !== null) {
-          window.clearTimeout(voiceSearchTimerRef.current);
+        const trimmed = transcript.trim();
+        if (trimmed) {
+          if (voiceSearchTimerRef.current !== null) {
+            window.clearTimeout(voiceSearchTimerRef.current);
+          }
+          voiceSearchTimerRef.current = window.setTimeout(() => {
+            setAiRequest(prev => ({
+              query: trimmed,
+              nonce: (prev?.nonce ?? 0) + 1,
+              userId: userId || 0,
+              nextConsultasIa: hasUser ? userConsultasIa + 1 : null
+            }));
+          }, 200);
         }
-        voiceSearchTimerRef.current = window.setTimeout(() => {
-          setSearchTrigger(prev => prev + 1);
-        }, 200);
       } else {
-        setDebounced(transcript);
+        setDebouncedDraft({ q: qParam, value: transcript });
       }
     };
 
@@ -160,7 +235,7 @@ const Marketplace: React.FC = () => {
         setIsListening(false);
       }
     };
-  }, [isAiSearch]);
+  }, [isAiSearch, qParam, userId, hasUser, userConsultasIa]);
 
   const toggleListening = () => {
     const recognition = recognitionRef.current;
@@ -184,105 +259,148 @@ const Marketplace: React.FC = () => {
   };
 
   useEffect(() => {
+    let isCancelled = false;
     fetch(`${API_URL}/apps/categorias`)
       .then(res => (res.ok ? res.json() : []))
-      .then(data => setCategorias(Array.isArray(data) ? data : []))
+      .then(data => {
+        if (!isCancelled) {
+          setCategorias(Array.isArray(data) ? data : []);
+        }
+      })
       .catch(() => {});
+
+    return () => {
+      isCancelled = true;
+    };
   }, []);
 
   useEffect(() => {
-    setSearchTerm(qParam);
-    setDebounced(qParam);
-  }, [qParam]);
-
-  useEffect(() => {
-    if (sortParam === 'top') {
-      setOrdering('valoracion_desc');
-    } else if (
-      sortParam === 'fecha_desc' ||
-      sortParam === 'precio_asc' ||
-      sortParam === 'precio_desc' ||
-      sortParam === 'valoracion_desc'
-    ) {
-      setOrdering(sortParam);
-    }
-  }, [sortParam]);
-
-  useEffect(() => {
-    if (!categoryParam || categorias.length === 0) return;
-    const normalized = categoryParam.trim().toLowerCase();
-    const matched = categorias.find(c => c.nombre.toLowerCase().includes(normalized));
-    if (matched) {
-      setCategoriaId(String(matched.id));
-    }
-  }, [categoryParam, categorias]);
-
-  useEffect(() => {
     if (!isAiSearch) {
-      const timer = window.setTimeout(() => setDebounced(searchTerm), 500);
+      const timer = window.setTimeout(() => {
+        setDebouncedDraft({ q: qParam, value: searchTerm });
+      }, 500);
       return () => window.clearTimeout(timer);
     }
-  }, [searchTerm, isAiSearch]);
+  }, [searchTerm, isAiSearch, qParam]);
 
   useEffect(() => {
-    if (!user || user.rol !== 'COMPRADOR' || !showRecommendations) {
-      setRecommendations([]);
+    if (!activeRecKey || !userId) {
       return;
     }
 
-    setLoadingRec(true);
-    apiFetch(`${API_URL}/ai/recommendations/${user.id}`)
-      .then(res => (res.ok ? res.json() : []))
-      .then(data => setRecommendations(Array.isArray(data) ? data : []))
-      .catch(() => setRecommendations([]))
-      .finally(() => setLoadingRec(false));
-  }, [user?.id, user?.rol, showRecommendations]);
+    let isCancelled = false;
+
+    const loadRecommendations = async () => {
+      try {
+        const res = await apiFetch(`${API_URL}/ai/recommendations/${userId}`);
+        const data = res.ok ? await res.json() : [];
+        if (!isCancelled) {
+          setRecommendations(Array.isArray(data) ? data : []);
+        }
+      } catch {
+        if (!isCancelled) {
+          setRecommendations([]);
+        }
+      } finally {
+        if (!isCancelled) {
+          setLoadedRecKey(activeRecKey);
+        }
+      }
+    };
+
+    void loadRecommendations();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [activeRecKey, userId]);
 
   useEffect(() => {
-    setLoading(true);
-    const currentQuery = isAiSearch ? searchTerm : debouncedSearch;
+    if (!aiRequest) {
+      return;
+    }
 
-    if (isAiSearch && currentQuery.trim()) {
-      apiFetch(`${API_URL}/ai/search`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ usuario_id: user?.id || 0, query: currentQuery, limit: 10 })
-      })
-        .then(async res => {
-          const data = await res.json();
-          if (!res.ok) throw new Error(data.detail || 'Error en el servidor');
-          return data;
-        })
-        .then(data => {
+    let isCancelled = false;
+
+    const runAiSearch = async () => {
+      try {
+        const res = await apiFetch(`${API_URL}/ai/search`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            usuario_id: aiRequest.userId,
+            query: aiRequest.query,
+            limit: 10
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Error en el servidor');
+        if (!isCancelled) {
           setApps(Array.isArray(data) ? data : []);
-          if (user) {
-            updateLocalUser({ consultas_ia: (user.consultas_ia || 0) + 1 });
+          if (aiRequest.nextConsultasIa !== null) {
+            updateLocalUser({ consultas_ia: aiRequest.nextConsultasIa });
           }
-        })
-        .catch((err: unknown) => {
+        }
+      } catch (err: unknown) {
+        if (!isCancelled) {
           alert(err instanceof Error ? err.message : 'Error en el servidor');
           setApps([]);
-        })
-        .finally(() => setLoading(false));
-    } else {
-      const params = new URLSearchParams();
-      if (!isAiSearch && debouncedSearch) params.append('q', debouncedSearch);
-      if (categoriaId) params.append('categoria_id', categoriaId);
-      if (ordering) params.append('ordering', ordering);
-      if (soloGradoA) params.append('solo_grado_a', 'true');
-      if (user?.id) params.append('usuario_id', user.id.toString());
+        }
+      } finally {
+        if (!isCancelled) {
+          setLoadedAiNonce(aiRequest.nonce);
+        }
+      }
+    };
 
-      fetch(`${API_URL}/apps/?${params.toString()}`)
-        .then(res => (res.ok ? res.json() : []))
-        .then(data => setApps(Array.isArray(data) ? data : []))
-        .catch(() => setApps([]))
-        .finally(() => setLoading(false));
+    void runAiSearch();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [aiRequest, updateLocalUser]);
+
+  useEffect(() => {
+    if (showingAiResults) {
+      return;
     }
-  }, [debouncedSearch, categoriaId, isAiSearch, searchTrigger, ordering, soloGradoA]);
+
+    let isCancelled = false;
+
+    const loadCatalog = async () => {
+      try {
+        const res = await fetch(`${API_URL}/apps/?${catalogQueryString}`);
+        const data = res.ok ? await res.json() : [];
+        if (!isCancelled) {
+          setApps(Array.isArray(data) ? data : []);
+        }
+      } catch {
+        if (!isCancelled) {
+          setApps([]);
+        }
+      } finally {
+        if (!isCancelled) {
+          setLoadedCatalogKey(catalogQueryString);
+        }
+      }
+    };
+
+    void loadCatalog();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [catalogQueryString, showingAiResults]);
 
   const handleManualSearch = () => {
-    if (isAiSearch && searchTerm.trim()) {
-      setSearchTrigger(prev => prev + 1);
+    const trimmed = searchTerm.trim();
+    if (isAiSearch && trimmed) {
+      setAiRequest(prev => ({
+        query: trimmed,
+        nonce: (prev?.nonce ?? 0) + 1,
+        userId: userId || 0,
+        nextConsultasIa: hasUser ? userConsultasIa + 1 : null
+      }));
     }
   };
 
@@ -305,7 +423,15 @@ const Marketplace: React.FC = () => {
 
         {user && user.rol === 'COMPRADOR' && (
           <button
-            onClick={() => setShowRecommendations(!showRecommendations)}
+            onClick={() => {
+              const next = !showRecommendations;
+              setShowRecommendations(next);
+              if (next) {
+                setRecNonce(prev => prev + 1);
+              } else {
+                setRecommendations([]);
+              }
+            }}
             className={`btn ${showRecommendations ? 'btn-primary' : 'btn-outline'}`}
             style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 20px', borderRadius: '30px' }}
           >
@@ -338,7 +464,7 @@ const Marketplace: React.FC = () => {
             type="text"
             placeholder={isAiSearch ? 'Describe qué tipo de app necesitas...' : 'Buscar aplicación por título...'}
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={(e) => setSearchDraft({ q: qParam, value: e.target.value })}
             onKeyDown={handleKeyDown}
             style={{
               flex: 1,
@@ -385,9 +511,14 @@ const Marketplace: React.FC = () => {
 
         <button
           onClick={() => {
-            setIsAiSearch(!isAiSearch);
-            setSearchTerm('');
-            setDebounced('');
+            const nextAiMode = !isAiSearch;
+            setIsAiSearch(nextAiMode);
+            setAiRequest(null);
+            setSearchDraft({ q: qParam, value: '' });
+            setDebouncedDraft({ q: qParam, value: '' });
+            if (!nextAiMode) {
+              setLoadedCatalogKey(null);
+            }
           }}
           className={`btn ${isAiSearch ? 'btn-primary' : 'btn-outline'}`}
           style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '0 16px' }}
@@ -401,7 +532,10 @@ const Marketplace: React.FC = () => {
             className="form-control"
             style={{ width: 'auto' }}
             value={categoriaId}
-            onChange={e => setCategoriaId(e.target.value)}
+            onChange={e => {
+              setAiRequest(null);
+              setCategorySelection({ param: categoryParam, value: e.target.value });
+            }}
           >
             <option value="">Todas las categorías</option>
             {categorias.map(c => (
@@ -413,7 +547,10 @@ const Marketplace: React.FC = () => {
             className="form-control"
             style={{ width: 'auto' }}
             value={ordering}
-            onChange={e => setOrdering(e.target.value)}
+            onChange={e => {
+              setAiRequest(null);
+              setOrderingDraft({ sort: sortParam, value: e.target.value });
+            }}
           >
             <option value="fecha_desc">Más recientes primero</option>
             <option value="precio_asc">Precio: de menor a mayor</option>
@@ -424,7 +561,10 @@ const Marketplace: React.FC = () => {
           <button
             className={`btn ${soloGradoA ? 'btn-primary' : 'btn-outline'}`}
             style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '0 16px', height: '100%' }}
-            onClick={() => setSoloGradoA(!soloGradoA)}
+            onClick={() => {
+              setAiRequest(null);
+              setSoloGradoA(prev => !prev);
+            }}
             title="Mostrar solo aplicaciones con sello Grado A"
           >
             <FontAwesomeIcon icon={faShieldHalved} /> Solo Grado A

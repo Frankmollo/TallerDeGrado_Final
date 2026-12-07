@@ -2,12 +2,16 @@ import os
 from typing import List
 
 from dotenv import load_dotenv
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 load_dotenv()
 
+from database import get_db
 from routers import admin, ai, apps, auth, dashboard, notificaciones, reviews, stripe_router
 
 UPLOAD_DIRECTORIES = (
@@ -96,5 +100,12 @@ def read_root():
 
 
 @app.get("/health")
-def health_check():
-    return {"status": "ok", "db": "conectado"}
+def health_check(db: Session = Depends(get_db)):
+    try:
+        db.execute(text("SELECT 1"))
+        return {"status": "ok", "db": "conectado"}
+    except Exception:
+        return JSONResponse(
+            status_code=503,
+            content={"status": "error", "db": "desconectado"},
+        )

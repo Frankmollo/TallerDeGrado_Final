@@ -56,6 +56,9 @@ const Profile: React.FC = () => {
   const [photoLoading, setPhotoLoading] = useState(false);
   const [loadingPremium, setLoadingPremium] = useState(false);
   const [managingBilling, setManagingBilling] = useState(false);
+  const [nextBillingDate] = useState(() =>
+    new Date(Date.now() + BILLING_CYCLE_MS).toLocaleDateString()
+  );
 
   const location = useLocation();
   const navigate = useNavigate();
@@ -725,7 +728,7 @@ const Profile: React.FC = () => {
                 <div>
                   <p style={{ color: 'var(--text-secondary)', margin: '0 0 8px 0', fontSize: '0.9rem' }}>Próximo cobro</p>
                   <div style={{ color: 'var(--text-primary)', fontWeight: 'bold', fontSize: '1.2rem' }}>
-                    {new Date(Date.now() + BILLING_CYCLE_MS).toLocaleDateString()}
+                    {nextBillingDate}
                   </div>
                 </div>
               </div>

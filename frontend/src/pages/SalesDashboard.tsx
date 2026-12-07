@@ -47,13 +47,13 @@ const CATEGORY_PALETTE = ['#f43f5e', '#ec4899', '#8b5cf6', '#3b82f6', '#10b981',
 
 const SalesDashboard: React.FC = () => {
   const { user } = useAuth();
+  const sellerId = user && user.rol === 'VENDEDOR' ? user.id : null;
   const [data, setData] = useState<DashboardData | null>(null);
   const [metrics, setMetrics] = useState<SalesMetrics | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(sellerId !== null);
 
   useEffect(() => {
-    if (!user || user.rol !== 'VENDEDOR') {
-      setLoading(false);
+    if (sellerId === null) {
       return;
     }
 
@@ -62,8 +62,8 @@ const SalesDashboard: React.FC = () => {
     const loadDashboard = async () => {
       try {
         const [ventasRes, metricasRes] = await Promise.all([
-          apiFetch(`${API_URL}/dashboard/ventas/${user.id}`),
-          apiFetch(`${API_URL}/dashboard/metricas/${user.id}`)
+          apiFetch(`${API_URL}/dashboard/ventas/${sellerId}`),
+          apiFetch(`${API_URL}/dashboard/metricas/${sellerId}`)
         ]);
 
         const ventasData: DashboardData | null = ventasRes.ok ? await ventasRes.json() : null;
@@ -82,12 +82,12 @@ const SalesDashboard: React.FC = () => {
       }
     };
 
-    loadDashboard();
+    void loadDashboard();
 
     return () => {
       isCancelled = true;
     };
-  }, [user]);
+  }, [sellerId]);
 
   if (!user || user.rol !== 'VENDEDOR') return <Navigate to="/marketplace" />;
 

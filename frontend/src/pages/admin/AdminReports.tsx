@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faExclamationTriangle, faCheck, faTrash } from '@fortawesome/free-solid-svg-icons';
 import { useAuth } from '../../context/AuthContext';
@@ -22,33 +22,46 @@ const formatDate = (value?: string | null): string => {
 
 const AdminReports: React.FC = () => {
   const { user } = useAuth();
+  const userId = user?.id ?? null;
   const [reports, setReports] = useState<AdminReportItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
 
-  const fetchReports = useCallback(() => {
-    if (!user) {
-      setLoading(false);
+  const requestKey = userId !== null ? `${userId}:${reloadKey}` : null;
+  const loading = requestKey !== null && loadedKey !== requestKey;
+
+  useEffect(() => {
+    if (!requestKey) {
       return;
     }
 
-    setLoading(true);
-    apiFetch(`${API_URL}/admin/reportes`)
-      .then(async res => {
-        if (!res.ok) return [];
-        const data = await res.json();
-        return Array.isArray(data) ? (data as AdminReportItem[]) : [];
-      })
-      .then(setReports)
-      .catch(err => {
-        console.error(err);
-        setReports([]);
-      })
-      .finally(() => setLoading(false));
-  }, [user]);
+    let isCancelled = false;
 
-  useEffect(() => {
-    fetchReports();
-  }, [fetchReports]);
+    const loadReports = async () => {
+      try {
+        const res = await apiFetch(`${API_URL}/admin/reportes`);
+        const data = res.ok ? await res.json() : [];
+        if (!isCancelled) {
+          setReports(Array.isArray(data) ? (data as AdminReportItem[]) : []);
+        }
+      } catch (err) {
+        console.error(err);
+        if (!isCancelled) {
+          setReports([]);
+        }
+      } finally {
+        if (!isCancelled) {
+          setLoadedKey(requestKey);
+        }
+      }
+    };
+
+    void loadReports();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [requestKey]);
 
   const handleResolve = async (reportId: number, estado: string) => {
     if (!user) return;
@@ -57,7 +70,7 @@ const AdminReports: React.FC = () => {
         method: 'PUT'
       });
       if (res.ok) {
-        fetchReports();
+        setReloadKey(prev => prev + 1);
       }
     } catch (err) {
       console.error(err);

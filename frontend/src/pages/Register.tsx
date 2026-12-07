@@ -11,7 +11,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons';
 import { useAuth } from '../context/AuthContext';
 
-const inputIconStyle: React.CSSProperties = {
+const inputIconStyle: React.ComponentProps<typeof FontAwesomeIcon>['style'] = {
   position: 'absolute',
   left: '16px',
   top: '50%',

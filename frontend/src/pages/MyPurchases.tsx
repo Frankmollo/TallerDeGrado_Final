@@ -31,8 +31,11 @@ interface Compra {
 
 const MyPurchases: React.FC = () => {
   const { user } = useAuth();
+  const userId = user?.id;
+  const userRole = user?.rol;
+  const isBuyer = Boolean(userId && userRole === 'COMPRADOR');
   const [compras, setCompras] = useState<Compra[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(isBuyer);
   const [downloadingAppId, setDownloadingAppId] = useState<number | null>(null);
 
   const [reviewAppId, setReviewAppId] = useState<number | null>(null);
@@ -47,8 +50,7 @@ const MyPurchases: React.FC = () => {
   const sessionId = searchParams.get('session_id');
 
   useEffect(() => {
-    if (!user || user.rol !== 'COMPRADOR') {
-      setLoading(false);
+    if (!isBuyer || !userId) {
       return;
     }
 
@@ -64,7 +66,7 @@ const MyPurchases: React.FC = () => {
       }
 
       try {
-        const res = await apiFetch(`${API_URL}/dashboard/compras/${user.id}`);
+        const res = await apiFetch(`${API_URL}/dashboard/compras/${userId}`);
         if (res.ok) {
           const data = await res.json();
           if (!isCancelled) {
@@ -84,12 +86,12 @@ const MyPurchases: React.FC = () => {
       }
     };
 
-    verifyAndLoad();
+    void verifyAndLoad();
 
     return () => {
       isCancelled = true;
     };
-  }, [user?.id, user?.rol, isSuccess, sessionId]);
+  }, [isBuyer, userId, isSuccess, sessionId]);
 
   if (!user || user.rol !== 'COMPRADOR') return <Navigate to="/marketplace" />;
 

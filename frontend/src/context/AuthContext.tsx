@@ -403,9 +403,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
   };
 
-  const updateLocalUser = (data: Partial<User>) => {
+  const updateLocalUser = useCallback((data: Partial<User>) => {
     setUser((prev) => (prev ? { ...prev, ...data } : prev));
-  };
+  }, []);
 
   const activeNotifications = user ? notifications : [];
   const activeUnreadCount = user ? unreadCount : 0;
