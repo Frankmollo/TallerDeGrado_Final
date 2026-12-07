@@ -7,6 +7,7 @@ import {
   faTimes,
   faCommentDots,
   faMicrophone,
+  faFileCode,
 } from '@fortawesome/free-solid-svg-icons';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -20,7 +21,15 @@ interface AIChatbotProps {
 interface ChatMessage {
   role: 'user' | 'bot';
   text: string;
+  fuentes?: string[];
 }
+
+const QUICK_PROMPTS = [
+  '¿Qué tecnologías y dependencias usa?',
+  '¿Cómo se instala y ejecuta este proyecto?',
+  '¿Qué arquitectura tiene el código fuente?',
+  '¿Es adecuada para una PyME?',
+];
 
 interface SpeechRecognitionResultEvent {
   results: ArrayLike<ArrayLike<{ transcript: string }>>;
@@ -118,25 +127,42 @@ const AIChatbot: React.FC<AIChatbotProps> = ({ appId }) => {
     }
   };
 
-  const submitMessage = async () => {
-    const userMessage = input.trim();
+  const submitMessage = async (overrideText?: string) => {
+    const userMessage = (overrideText ?? input).trim();
     if (!userMessage || loading) {
       return;
     }
 
+    const historyPayload = messages
+      .slice(1)
+      .slice(-6)
+      .map(msg => ({ role: msg.role, text: msg.text }));
+
     setMessages((prev) => [...prev, { role: 'user', text: userMessage }]);
-    setInput('');
+    if (!overrideText) {
+      setInput('');
+    }
     setLoading(true);
 
     try {
       const res = await apiFetch(`${API_URL}/ai/chat/${appId}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ usuario_id: user?.id || 0, pregunta: userMessage }),
+        body: JSON.stringify({
+          usuario_id: user?.id || 0,
+          pregunta: userMessage,
+          historial: historyPayload,
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        setMessages((prev) => [...prev, { role: 'bot', text: data.respuesta }]);
+        const fuentes = Array.isArray(data.fuentes)
+          ? (data.fuentes as unknown[]).filter((item): item is string => typeof item === 'string')
+          : [];
+        setMessages((prev) => [
+          ...prev,
+          { role: 'bot', text: data.respuesta, fuentes },
+        ]);
       } else {
         setMessages((prev) => [
           ...prev,
@@ -244,7 +270,7 @@ const AIChatbot: React.FC<AIChatbotProps> = ({ appId }) => {
               <div
                 style={{
                   marginBottom: '8px',
-                  color: '#c4b5fd',
+                  color: 'var(--accent)',
                   fontSize: '0.85rem',
                   fontWeight: 600,
                   display: 'flex',
@@ -256,14 +282,63 @@ const AIChatbot: React.FC<AIChatbotProps> = ({ appId }) => {
               </div>
             )}
             {m.role === 'bot' ? (
-              <div className="markdown-reader" style={{ padding: 0 }}>
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.text}</ReactMarkdown>
-              </div>
+              <>
+                <div className="markdown-reader" style={{ padding: 0 }}>
+                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.text}</ReactMarkdown>
+                </div>
+                {m.fuentes && m.fuentes.length > 0 && (
+                  <div
+                    style={{
+                      marginTop: '10px',
+                      paddingTop: '10px',
+                      borderTop: '1px solid var(--border-color)',
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      gap: '6px',
+                      alignItems: 'center',
+                    }}
+                  >
+                    <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                      <FontAwesomeIcon icon={faFileCode} style={{ marginRight: '4px' }} />
+                      Fuentes:
+                    </span>
+                    {m.fuentes.slice(0, 4).map((source) => (
+                      <span key={source} className="tech-pill">
+                        {source}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </>
             ) : (
               m.text
             )}
           </div>
         ))}
+        {messages.length === 1 && !loading && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+            {QUICK_PROMPTS.map((prompt) => (
+              <button
+                key={prompt}
+                type="button"
+                onClick={() => void submitMessage(prompt)}
+                style={{
+                  padding: '7px 12px',
+                  borderRadius: '999px',
+                  border: '1px solid var(--border-color)',
+                  background: 'var(--surface)',
+                  color: 'var(--text-secondary)',
+                  fontSize: '0.8rem',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                  transition: 'all 0.2s ease',
+                }}
+              >
+                {prompt}
+              </button>
+            ))}
+          </div>
+        )}
         {loading && (
           <div
             style={{ alignSelf: 'flex-start', color: 'var(--text-secondary)', fontSize: '0.9rem' }}

@@ -1,0 +1,52 @@
+import zipfile
+
+from services import ai_service
+
+
+def test_extract_relevant_code_context_prioritizes_matching_files(tmp_path):
+    zip_path = tmp_path / "sample_app.zip"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr("alpha_utils.py", "def helper():\n    return 1\n")
+        zf.writestr("beta_logger.py", "def log(msg):\n    print(msg)\n")
+        zf.writestr("payments/stripe_checkout.py", "def create_stripe_checkout():\n    return 'session_id'\n")
+        zf.writestr("README.md", "# Demo App\nSistema de ventas.\n")
+
+    context, sources, tree = ai_service._extract_relevant_code_context(
+        str(zip_path),
+        "Como funciona stripe checkout?",
+        max_files=2,
+    )
+
+    assert len(tree) == 4
+    assert sources[0] == "payments/stripe_checkout.py"
+    assert "create_stripe_checkout" in context
+
+
+def test_chat_rag_app_detailed_returns_deterministic_fallback_without_client(tmp_path, monkeypatch):
+    zip_path = tmp_path / "fallback_app.zip"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr("main.py", "from fastapi import FastAPI\napp = FastAPI()\n")
+
+    monkeypatch.setattr(ai_service, "client", None)
+    result = ai_service.chat_rag_app_detailed(
+        app_id=99,
+        user_query="Que stack usa?",
+        zip_path=str(zip_path),
+        app_metadata={"titulo": "App Demo", "tecnologia": "FastAPI, React", "descripcion": "Sistema académico"},
+    )
+
+    assert "App Demo" in result["respuesta"]
+    assert "FastAPI, React" in result["respuesta"]
+    assert "main.py" in result["fuentes"]
+
+
+def test_normalize_chat_history_limits_and_maps_roles():
+    raw = [
+        {"role": "user" if i % 2 == 0 else "bot", "text": f"mensaje {i}"}
+        for i in range(10)
+    ]
+    normalized = ai_service._normalize_chat_history(raw)
+
+    assert len(normalized) == ai_service.MAX_CHAT_HISTORY_TURNS
+    assert normalized[0]["content"] == "mensaje 4"
+    assert normalized[1]["role"] == "assistant"

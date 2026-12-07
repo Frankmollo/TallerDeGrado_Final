@@ -15,15 +15,18 @@ load_dotenv()
 
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 GROQ_MODEL = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+GROQ_FALLBACK_MODEL = os.getenv("GROQ_FALLBACK_MODEL", "llama-3.1-8b-instant")
 client = Groq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
 
 CHROMA_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "chroma_db")
 chroma_client = chromadb.PersistentClient(path=CHROMA_PATH)
 collection = chroma_client.get_or_create_collection(name="apps_collection")
 
-VALID_CODE_EXTENSIONS = (".py", ".js", ".ts", ".html", ".css", ".md", ".json", ".java", ".php")
-IGNORED_ARCHIVE_SEGMENTS = {"node_modules", "venv", ".venv", "__pycache__"}
+VALID_CODE_EXTENSIONS = (".py", ".js", ".jsx", ".ts", ".tsx", ".html", ".css", ".md", ".json", ".java", ".php", ".sql", ".yml", ".yaml", ".txt")
+IGNORED_ARCHIVE_SEGMENTS = {"node_modules", "venv", ".venv", "__pycache__", ".git", "dist", "build", ".next"}
+KEY_PROJECT_FILENAMES = ("readme", "package.json", "requirements.txt", "main.py", "app.tsx", "models.py", "schema", "dockerfile")
 MAX_CHARS_PER_ARCHIVE_FILE = 3000
+MAX_CHAT_HISTORY_TURNS = 6
 RECOMMENDATION_CACHE_TTL_SECONDS = 300
 MAX_RECOMMENDATION_CACHE_ENTRIES = 256
 _RECOMMENDATION_CACHE: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
@@ -66,12 +69,94 @@ def _extract_code_context(zip_path: str, max_files: int = 5, max_chars: int = 15
     return "".join(extracted_parts)[:max_chars]
 
 
-def _request_chat_completion(prompt: str) -> str:
-    response = client.chat.completions.create(
-        messages=[{"role": "user", "content": prompt}],
-        model=GROQ_MODEL,
-    )
-    return response.choices[0].message.content or ""
+def _tokenize_query(query: str) -> List[str]:
+    return [token for token in re.findall(r"[a-z0-9_áéíóúñ]+", (query or "").lower()) if len(token) >= 3]
+
+
+def _extract_relevant_code_context(
+    zip_path: str,
+    query: str,
+    max_files: int = 8,
+    max_chars: int = 20000,
+) -> Tuple[str, List[str], List[str]]:
+    if not zip_path or not os.path.exists(zip_path) or not zipfile.is_zipfile(zip_path):
+        return "", [], []
+
+    query_tokens = _tokenize_query(query)
+    scored_files: List[Tuple[int, str, str]] = []
+    tree_paths: List[str] = []
+
+    try:
+        with zipfile.ZipFile(zip_path, "r") as zip_ref:
+            relevant_entries = [
+                entry for entry in zip_ref.namelist() if _is_relevant_archive_entry(entry)
+            ]
+            tree_paths = relevant_entries[:45]
+
+            for entry in relevant_entries[:120]:
+                try:
+                    with zip_ref.open(entry) as entry_file:
+                        content = entry_file.read(MAX_CHARS_PER_ARCHIVE_FILE).decode("utf-8", errors="ignore")
+                except (KeyError, OSError, zipfile.BadZipFile):
+                    continue
+
+                entry_lower = entry.lower()
+                content_lower = content.lower()
+                score = 0
+
+                if any(key_name in entry_lower for key_name in KEY_PROJECT_FILENAMES):
+                    score += 3
+                for token in query_tokens:
+                    if token in entry_lower:
+                        score += 5
+                    if token in content_lower:
+                        score += 2
+
+                scored_files.append((score, entry, content))
+    except (zipfile.BadZipFile, OSError):
+        return "", [], []
+
+    scored_files.sort(key=lambda item: (-item[0], item[1]))
+    extracted_parts: List[str] = []
+    consulted_files: List[str] = []
+    total_chars = 0
+
+    for _, entry, content in scored_files[:max_files]:
+        snippet = f"\n--- {entry} ---\n{content[:MAX_CHARS_PER_ARCHIVE_FILE]}\n"
+        if total_chars + len(snippet) > max_chars and extracted_parts:
+            break
+        extracted_parts.append(snippet)
+        consulted_files.append(entry)
+        total_chars += len(snippet)
+
+    return "".join(extracted_parts)[:max_chars], consulted_files, tree_paths
+
+
+def _request_chat_completion(
+    prompt: str,
+    messages: Optional[List[Dict[str, str]]] = None,
+) -> str:
+    payload = messages if messages is not None else [{"role": "user", "content": prompt}]
+    models_to_try = [GROQ_MODEL]
+    if GROQ_FALLBACK_MODEL and GROQ_FALLBACK_MODEL != GROQ_MODEL:
+        models_to_try.append(GROQ_FALLBACK_MODEL)
+
+    last_error: Optional[Exception] = None
+    for model_name in models_to_try:
+        try:
+            response = client.chat.completions.create(
+                messages=payload,
+                model=model_name,
+            )
+            content = response.choices[0].message.content or ""
+            if content.strip():
+                return content
+        except Exception as exc:
+            last_error = exc
+
+    if last_error:
+        raise last_error
+    return ""
 
 
 def _parse_json_array_response(raw_text: str) -> List[Dict[str, Any]]:
@@ -368,50 +453,136 @@ def advanced_ai_search(
         return []
 
 
-def chat_rag_app(app_id: int, user_query: str, zip_path: Optional[str] = None) -> str:
+def _build_chat_fallback_response(
+    user_query: str,
+    consulted_files: List[str],
+    tree_paths: List[str],
+    app_metadata: Optional[Dict[str, Any]] = None,
+) -> str:
+    titulo = (app_metadata or {}).get("titulo") or "esta aplicación"
+    tecnologia = (app_metadata or {}).get("tecnologia") or "No especificada"
+    descripcion = (app_metadata or {}).get("descripcion") or ""
+    files_preview = ", ".join(consulted_files[:5] or tree_paths[:5]) or "Sin archivos ZIP indexados"
+    lines = [
+        f"**Resumen técnico de respaldo para {titulo}** (servicio LLM temporalmente ocupado):",
+        f"- **Stack declarado:** {tecnologia}",
+        f"- **Archivos clave detectados:** `{files_preview}`",
+    ]
+    if descripcion:
+        lines.append(f"- **Descripción:** {descripcion[:260]}")
+    lines.append(
+        f"\n**Conclusión:** Respecto a tu consulta (*\"{user_query[:120]}\"*), puedes revisar los archivos citados o intentar nuevamente en unos segundos."
+    )
+    return "\n".join(lines)
+
+
+def _normalize_chat_history(history: Optional[List[Dict[str, str]]]) -> List[Dict[str, str]]:
+    if not history:
+        return []
+    normalized: List[Dict[str, str]] = []
+    for item in history[-MAX_CHAT_HISTORY_TURNS:]:
+        raw_role = (item.get("role") or "").lower()
+        text = (item.get("text") or "").strip()
+        if not text:
+            continue
+        role = "user" if raw_role == "user" else "assistant"
+        normalized.append({"role": role, "content": text[:1200]})
+    return normalized
+
+
+def chat_rag_app_detailed(
+    app_id: int,
+    user_query: str,
+    zip_path: Optional[str] = None,
+    history: Optional[List[Dict[str, str]]] = None,
+    app_metadata: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    codigo_context = ""
+    consulted_files: List[str] = []
+    tree_paths: List[str] = []
+
+    if zip_path and os.path.exists(zip_path):
+        codigo_context, consulted_files, tree_paths = _extract_relevant_code_context(
+            zip_path,
+            user_query,
+            max_files=8,
+            max_chars=20000,
+        )
+
     if not client:
-        return "Chat IA (Simulado): No tengo respuesta en este momento."
+        return {
+            "respuesta": _build_chat_fallback_response(
+                user_query,
+                consulted_files,
+                tree_paths,
+                app_metadata,
+            ),
+            "fuentes": consulted_files,
+        }
 
     try:
         result = collection.get(ids=[f"app_{app_id}", str(app_id)])
         documents = result.get("documents") or []
         context = documents[0] if documents else ""
 
-        codigo_context = ""
-        if zip_path and os.path.exists(zip_path):
-            codigo_context = _extract_code_context(zip_path, max_files=10, max_chars=25000)
-
-        prompt_parts = [
+        system_parts = [
             "Eres el ingeniero en jefe y asistente técnico experto de esta aplicación en un marketplace. Un usuario potencial tiene una duda.",
             "",
-            "Toda la información que tienes disponible sobre la aplicación:",
-            context,
+            "Información disponible sobre la aplicación:",
+            context or json.dumps(app_metadata or {}, ensure_ascii=False),
         ]
 
-        if codigo_context:
-            prompt_parts.extend([
+        if tree_paths:
+            system_parts.extend([
                 "",
-                "Además, he inspeccionado el código fuente directamente (ZIP) y aquí tienes algunos extractos críticos de sus archivos:",
+                "Árbol principal de archivos del proyecto:",
+                "\n".join(f"- {path}" for path in tree_paths[:35]),
+            ])
+
+        if codigo_context:
+            system_parts.extend([
+                "",
+                "Extractos de los archivos más relevantes del código fuente (ZIP) para esta consulta:",
                 codigo_context,
                 "",
                 "Usa ESTOS extractos de código para responder de forma técnica y exacta.",
             ])
 
-        prompt_parts.extend([
+        system_parts.extend([
             "",
             "REGLAS ESTRICTAS PARA TU RESPUESTA:",
             "1. RESPONDE DE MANERA DIRECTA Y AL GRANO.",
             '2. NO uses introducciones, saludos ni despedidas (ej. "¡Hola!", "Es una excelente pregunta", "Como ingeniero en jefe...").',
-            "3. Ve directamente a la respuesta técnica basándote en la información.",
+            "3. Ve directamente a la respuesta técnica basándote en la información y los archivos inspeccionados.",
             "4. Sé conciso pero técnico.",
             "5. OBLIGATORIO: Al final de tu respuesta, agrega una conclusión resumida y clara (1 o 2 oraciones) con el veredicto final a la pregunta del usuario.",
-            "",
-            f"Pregunta del usuario: {user_query}",
         ])
 
-        return _request_chat_completion("\n".join(prompt_parts))
-    except Exception as exc:
-        return f"Error en el chat: {exc}"
+        messages: List[Dict[str, str]] = [
+            {"role": "system", "content": "\n".join(system_parts)},
+            *_normalize_chat_history(history),
+            {"role": "user", "content": user_query},
+        ]
+
+        respuesta = _request_chat_completion(user_query, messages=messages)
+        return {
+            "respuesta": respuesta,
+            "fuentes": consulted_files,
+        }
+    except Exception:
+        return {
+            "respuesta": _build_chat_fallback_response(
+                user_query,
+                consulted_files,
+                tree_paths,
+                app_metadata,
+            ),
+            "fuentes": consulted_files,
+        }
+
+
+def chat_rag_app(app_id: int, user_query: str, zip_path: Optional[str] = None) -> str:
+    return str(chat_rag_app_detailed(app_id, user_query, zip_path).get("respuesta", ""))
 
 
 def _get_cached_recommendations(cache_key: str) -> Optional[List[Dict[str, Any]]]:

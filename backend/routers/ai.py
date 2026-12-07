@@ -2,7 +2,7 @@ import datetime
 import json
 import os
 import shutil
-from typing import Dict, List, Optional
+from typing import Dict, List, Literal, Optional
 import uuid
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
@@ -21,9 +21,15 @@ RECENT_INTERACTION_WINDOW_MINUTES = 10
 MAX_INTERACTION_HISTORY = 60
 
 
+class ChatHistoryItem(BaseModel):
+    role: Literal["user", "bot", "assistant"]
+    text: str
+
+
 class ChatRequest(BaseModel):
     usuario_id: Optional[int] = None
     pregunta: str
+    historial: Optional[List[ChatHistoryItem]] = None
 
 
 class SemanticSearchRequest(BaseModel):
@@ -177,9 +183,26 @@ def chat_with_app(
     check_and_update_limits(current_user, "chat")
 
     zip_path = _resolve_zip_path(app.url_codigo)
-    respuesta = ai_service.chat_rag_app(app_id, req.pregunta, zip_path)
+    history_payload = [
+        {"role": item.role, "text": item.text}
+        for item in (req.historial or [])
+    ]
+    result = ai_service.chat_rag_app_detailed(
+        app_id=app_id,
+        user_query=req.pregunta,
+        zip_path=zip_path,
+        history=history_payload,
+        app_metadata={
+            "titulo": app.titulo,
+            "descripcion": app.descripcion,
+            "tecnologia": app.tecnologia,
+        },
+    )
     db.commit()
-    return {"respuesta": respuesta}
+    return {
+        "respuesta": result["respuesta"],
+        "fuentes": result["fuentes"],
+    }
 
 
 @router.post("/search")
