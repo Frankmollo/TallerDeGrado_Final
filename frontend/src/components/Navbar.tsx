@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
@@ -36,9 +36,37 @@ const Navbar: React.FC = () => {
   const [pushEnabled, setPushEnabled] = useState(
     'Notification' in window && Notification.permission === 'granted'
   );
+  const navRef = useRef<HTMLElement | null>(null);
 
   const showNotifs = openNotifsRoute === currentRoute;
   const mobileMenuOpen = openMenuRoute === currentRoute;
+
+  useEffect(() => {
+    if (!showNotifs && !mobileMenuOpen) {
+      return;
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpenNotifsRoute(null);
+        setOpenMenuRoute(null);
+      }
+    };
+
+    const handleMouseDown = (event: MouseEvent) => {
+      if (navRef.current && !navRef.current.contains(event.target as Node)) {
+        setOpenNotifsRoute(null);
+        setOpenMenuRoute(null);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', handleMouseDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', handleMouseDown);
+    };
+  }, [showNotifs, mobileMenuOpen]);
 
   const closeMobileMenu = () => {
     setOpenMenuRoute(null);
@@ -57,7 +85,7 @@ const Navbar: React.FC = () => {
   };
 
   return (
-    <nav className="navbar glass">
+    <nav ref={navRef} className="navbar glass">
       <div className="container nav-content">
         <Link to="/" className="brand">
           <FontAwesomeIcon icon={faStore} className="brand-icon" />
@@ -249,7 +277,7 @@ const Navbar: React.FC = () => {
               </Link>
               <button onClick={handleLogout} className="btn btn-primary btn-sm">
                 <FontAwesomeIcon icon={faSignOutAlt} />
-                Logout
+                Cerrar Sesión
               </button>
             </div>
           ) : (
@@ -262,10 +290,10 @@ const Navbar: React.FC = () => {
                 Cuenta Demo
               </Link>
               <Link to="/login" className="btn btn-outline">
-                Log in
+                Iniciar Sesión
               </Link>
               <Link to="/register" className="btn btn-primary">
-                Get Started
+                Comenzar
                 <FontAwesomeIcon icon={faChevronRight} />
               </Link>
             </>
@@ -334,7 +362,7 @@ const Navbar: React.FC = () => {
                   className="btn btn-primary mobile-auth-btn"
                 >
                   <FontAwesomeIcon icon={faSignOutAlt} />
-                  Logout
+                  Cerrar Sesión
                 </button>
               </>
             ) : (
@@ -352,14 +380,14 @@ const Navbar: React.FC = () => {
                   className="btn btn-outline mobile-auth-btn"
                   onClick={closeMobileMenu}
                 >
-                  Log in
+                  Iniciar Sesión
                 </Link>
                 <Link
                   to="/register"
                   className="btn btn-primary mobile-auth-btn"
                   onClick={closeMobileMenu}
                 >
-                  Get Started
+                  Comenzar
                   <FontAwesomeIcon icon={faChevronRight} />
                 </Link>
               </>

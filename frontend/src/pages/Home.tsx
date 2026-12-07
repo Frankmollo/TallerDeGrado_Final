@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faSearch,
@@ -8,17 +8,54 @@ import {
   faChartLine,
 } from '@fortawesome/free-solid-svg-icons';
 import { Link, useNavigate } from 'react-router-dom';
+import { API_URL } from '../config/api';
 import './Home.css';
+
+interface CatalogMetrics {
+  appsCount: number;
+  categoriesCount: number;
+}
 
 const Home: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
+  const [metrics, setMetrics] = useState<CatalogMetrics>({ appsCount: 0, categoriesCount: 0 });
   const navigate = useNavigate();
+
+  useEffect(() => {
+    let isCancelled = false;
+
+    const loadCatalogMetrics = async () => {
+      try {
+        const [appsRes, catsRes] = await Promise.all([
+          fetch(`${API_URL}/apps/`),
+          fetch(`${API_URL}/apps/categorias`),
+        ]);
+        const appsData = appsRes.ok ? await appsRes.json() : [];
+        const catsData = catsRes.ok ? await catsRes.json() : [];
+        if (!isCancelled) {
+          setMetrics({
+            appsCount: Array.isArray(appsData) ? appsData.length : 0,
+            categoriesCount: Array.isArray(catsData) ? catsData.length : 0,
+          });
+        }
+      } catch {
+        void 0;
+      }
+    };
+
+    void loadCatalogMetrics();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, []);
 
   const handleSearch = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const trimmed = searchTerm.trim();
     navigate(trimmed ? `/marketplace?q=${encodeURIComponent(trimmed)}` : '/marketplace');
   };
+
   return (
     <div className="home-container">
       <section className="hero">
@@ -28,47 +65,48 @@ const Home: React.FC = () => {
         <div className="container hero-content animate-fade-in">
           <div className="badge glass">
             <FontAwesomeIcon icon={faWandMagicSparkles} className="text-gradient" />
-            <span>AI-Powered Academic Marketplace</span>
+            <span>Marketplace Académico Potenciado por IA</span>
           </div>
 
           <h1 className="hero-title">
-            Transform Academic Code into <br />
-            <span className="text-gradient">Real-World Solutions</span>
+            Transforma Código Universitario en <br />
+            <span className="text-gradient">Soluciones Reales</span>
           </h1>
 
           <p className="hero-subtitle">
-            The premier platform connecting top university talent with SMEs.
-            Discover robust, AI-vetted software optimized for your business needs.
+            La plataforma de la U.A.G.R.M. que conecta el talento estudiantil con PyMEs.
+            Descubre software auditado con análisis estático e Inteligencia Artificial listo para tu negocio.
           </p>
 
           <form className="search-bar glass" onSubmit={handleSearch}>
             <FontAwesomeIcon icon={faSearch} className="search-icon" style={{ fontSize: '24px' }} />
             <input
               type="text"
-              placeholder="Describe what you need in plain English... e.g., 'I need a system to manage my pharmacy'"
+              placeholder="Describe lo que necesitas... ej. 'Sistema para gestionar mi farmacia o inventario'"
               className="search-input"
+              aria-label="Buscar aplicaciones en el marketplace"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
             />
             <button type="submit" className="btn btn-primary search-btn">
-              Discover
+              Explorar
             </button>
           </form>
 
           <div className="hero-stats">
             <div className="stat">
-              <span className="stat-number">500+</span>
-              <span className="stat-label">Vetted Apps</span>
+              <span className="stat-number">{metrics.appsCount > 0 ? metrics.appsCount : '8+'}</span>
+              <span className="stat-label">Apps Publicadas</span>
             </div>
             <div className="stat-divider"></div>
             <div className="stat">
-              <span className="stat-number">2M+</span>
-              <span className="stat-label">Lines of Code</span>
+              <span className="stat-number">{metrics.categoriesCount > 0 ? metrics.categoriesCount : '4+'}</span>
+              <span className="stat-label">Categorías Activas</span>
             </div>
             <div className="stat-divider"></div>
             <div className="stat">
               <span className="stat-number">100%</span>
-              <span className="stat-label">AI Documented</span>
+              <span className="stat-label">Auditado con AST + IA</span>
             </div>
           </div>
         </div>
@@ -77,9 +115,9 @@ const Home: React.FC = () => {
       <section className="features container" id="features">
         <div className="section-header">
           <h2>
-            Why Choose Nexus<span className="text-gradient">App</span>
+            ¿Por qué elegir Nexus<span className="text-gradient">App</span>?
           </h2>
-          <p>Bridging the gap between academic excellence and commercial necessity.</p>
+          <p>Cerrando la brecha entre la excelencia académica y las necesidades comerciales reales.</p>
         </div>
 
         <div className="features-grid">
@@ -87,10 +125,10 @@ const Home: React.FC = () => {
             <div className="feature-icon-wrapper">
               <FontAwesomeIcon icon={faMicrochip} className="feature-icon" style={{ fontSize: '28px' }} />
             </div>
-            <h3>Semantic Search</h3>
+            <h3>Búsqueda Semántica IA</h3>
             <p>
-              Our NLP engine understands your business needs. Just describe your problem, and
-              we&apos;ll find the perfect software solution.
+              Nuestro motor vectorial y de lenguaje natural entiende tu problema de negocio y te
+              recomienda la aplicación exacta que necesitas.
             </p>
           </div>
 
@@ -98,10 +136,10 @@ const Home: React.FC = () => {
             <div className="feature-icon-wrapper">
               <FontAwesomeIcon icon={faCode} className="feature-icon" style={{ fontSize: '28px' }} />
             </div>
-            <h3>AI Documentation</h3>
+            <h3>Auditoría Grado A y Manuales</h3>
             <p>
-              Every project automatically receives AI-generated technical documentation and user
-              manuals, ensuring immediate usability.
+              Cada proyecto puede auditarse con análisis estático real (AST), estructura verificable
+              del ZIP y documentación generada automáticamente.
             </p>
           </div>
 
@@ -109,10 +147,10 @@ const Home: React.FC = () => {
             <div className="feature-icon-wrapper">
               <FontAwesomeIcon icon={faChartLine} className="feature-icon" style={{ fontSize: '28px' }} />
             </div>
-            <h3>Smart Pricing</h3>
+            <h3>Precios Inteligentes</h3>
             <p>
-              For developers, our ML algorithms suggest the optimal market price based on codebase
-              complexity and current market trends.
+              Para desarrolladores, nuestra IA analiza la arquitectura del código fuente y sugiere
+              el precio óptimo de mercado para maximizar ventas.
             </p>
           </div>
         </div>
@@ -121,17 +159,17 @@ const Home: React.FC = () => {
       <section className="cta-section container">
         <div className="cta-card glass-card">
           <div className="cta-content">
-            <h2>Ready to monetize your project?</h2>
+            <h2>¿Listo para monetizar tu proyecto académico?</h2>
             <p>
-              Join hundreds of students turning their academic requirements into profitable digital
-              assets.
+              Únete a la comunidad universitaria que convierte sus proyectos de grado y materias en
+              activos digitales rentables.
             </p>
             <div className="cta-actions">
               <Link to="/register" className="btn btn-primary">
-                Start Selling Today
+                Empezar a Vender Hoy
               </Link>
               <Link to="/marketplace" className="btn btn-outline">
-                Explore Marketplace
+                Explorar Marketplace
               </Link>
             </div>
           </div>

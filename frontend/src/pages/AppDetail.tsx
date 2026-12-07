@@ -31,8 +31,10 @@ import {
   faFingerprint
 } from '@fortawesome/free-solid-svg-icons';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { API_URL, apiFetch, resolveMediaUrl } from '../config/api';
 import AIChatbot from '../components/AIChatbot';
+import ConfirmModal from '../components/ConfirmModal';
 import LoadingState from '../components/LoadingState';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -167,8 +169,10 @@ const trackBuyerAction = (userId: number, appId: number, actionType: string): vo
 const AppDetail: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const { user } = useAuth();
+  const { showToast } = useToast();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [showAuthPrompt, setShowAuthPrompt] = useState(false);
 
   const userId = user?.id;
   const userRole = user?.rol;
@@ -328,10 +332,7 @@ const AppDetail: React.FC = () => {
 
   const handlePurchaseClick = async () => {
     if (!user) {
-      const confirmAuth = window.confirm('Debes iniciar sesión o registrarte para adquirir el código fuente. ¿Ir al inicio de sesión?');
-      if (confirmAuth) {
-        navigate('/login');
-      }
+      setShowAuthPrompt(true);
       return;
     }
 
@@ -344,10 +345,10 @@ const AppDetail: React.FC = () => {
       if (res.ok && data.checkout_url) {
         window.location.href = data.checkout_url;
       } else {
-        alert(data.detail || 'Error al iniciar pago.');
+        showToast(data.detail || 'Error al iniciar pago.', 'error');
       }
     } catch {
-      alert('Error de conexión al procesar el pago.');
+      showToast('Error de conexión al procesar el pago.', 'error');
     } finally {
       setLoadingPurchase(false);
     }
@@ -367,15 +368,15 @@ const AppDetail: React.FC = () => {
         })
       });
       if (res.ok) {
-        alert('Reporte enviado exitosamente. Revisaremos el caso a la brevedad.');
+        showToast('Reporte enviado exitosamente. Revisaremos el caso a la brevedad.', 'success');
         setShowReportModal(false);
         setReportDescripcion('');
       } else {
         const data = await res.json();
-        alert(data.detail || 'Error al enviar reporte');
+        showToast(data.detail || 'Error al enviar reporte.', 'error');
       }
     } catch {
-      alert('Error de conexión.');
+      showToast('Error de conexión al enviar el reporte.', 'error');
     } finally {
       setReporting(false);
     }
@@ -1236,6 +1237,19 @@ const AppDetail: React.FC = () => {
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        isOpen={showAuthPrompt}
+        title="Inicia sesión para comprar"
+        message="Debes iniciar sesión o registrarte para adquirir el código fuente de esta aplicación. ¿Deseas ir al inicio de sesión ahora?"
+        confirmText="Ir a Iniciar Sesión"
+        cancelText="Seguir explorando"
+        onConfirm={() => {
+          setShowAuthPrompt(false);
+          navigate('/login');
+        }}
+        onCancel={() => setShowAuthPrompt(false)}
+      />
     </div>
   );
 };

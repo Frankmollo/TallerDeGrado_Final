@@ -81,6 +81,17 @@ const AdminUsers: React.FC = () => {
     };
   }, [userId]);
 
+  useEffect(() => {
+    if (!selectedUser) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setSelectedUser(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [selectedUser]);
+
   const normalizedQuery = searchTerm.toLowerCase();
   const filteredUsers = users.filter(record =>
     (record.nombre || '').toLowerCase().includes(normalizedQuery) ||

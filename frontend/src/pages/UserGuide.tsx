@@ -36,7 +36,7 @@ const UserGuide: React.FC = () => {
         <h2 style={headingStyle}>1. ¿Cómo registrarse en la plataforma?</h2>
         <p style={bodyTextStyle}>
           Para comenzar a explorar o vender, necesitas una cuenta. Dirígete a la parte superior
-          derecha de la pantalla y haz clic en <strong>Get Started</strong>. Deberás elegir si
+          derecha de la pantalla y haz clic en <strong>Comenzar</strong>. Deberás elegir si
           quieres ser un <strong>Comprador</strong> (para adquirir apps) o un{' '}
           <strong>Vendedor</strong> (para publicar tus propios proyectos). Rellena tus datos y
           estarás listo para comenzar.

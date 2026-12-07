@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { API_URL, apiFetch, resolveMediaUrl } from '../config/api';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
@@ -106,6 +107,7 @@ const resolveOrderingFromParam = (sortParam: string): string => {
 
 const Marketplace: React.FC = () => {
   const { user, updateLocalUser } = useAuth();
+  const { showToast } = useToast();
   const userId = user?.id;
   const userRole = user?.rol;
   const userConsultasIa = user?.consultas_ia ?? 0;
@@ -343,7 +345,7 @@ const Marketplace: React.FC = () => {
         }
       } catch (err: unknown) {
         if (!isCancelled) {
-          alert(err instanceof Error ? err.message : 'Error en el servidor');
+          showToast(err instanceof Error ? err.message : 'Error en el servidor', 'error');
           setApps([]);
         }
       } finally {
@@ -358,7 +360,7 @@ const Marketplace: React.FC = () => {
     return () => {
       isCancelled = true;
     };
-  }, [aiRequest, updateLocalUser]);
+  }, [aiRequest, updateLocalUser, showToast]);
 
   useEffect(() => {
     if (showingAiResults) {

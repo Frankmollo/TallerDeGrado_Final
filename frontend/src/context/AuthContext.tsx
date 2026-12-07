@@ -16,6 +16,7 @@ import {
   getRefreshToken,
   setAuthTokens,
 } from '../config/api';
+import { useToast } from './ToastContext';
 
 export { API_URL } from '../config/api';
 
@@ -117,6 +118,7 @@ async function subscribeToPush(userId: number): Promise<void> {
 }
 
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+  const { showToast } = useToast();
   const [user, setUser] = useState<User | null>(() => {
     try {
       const saved = localStorage.getItem('nexus_user');
@@ -266,9 +268,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     const permission = await Notification.requestPermission();
     if (permission === 'granted') {
       await subscribeToPush(user.id);
-      alert('Notificaciones activadas exitosamente.');
+      showToast('Notificaciones activadas exitosamente.', 'success');
     } else {
-      alert('Permiso denegado para notificaciones.');
+      showToast('Permiso denegado para notificaciones.', 'warning');
     }
   };
 

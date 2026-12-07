@@ -9,7 +9,9 @@ import {
   faTimes
 } from '@fortawesome/free-solid-svg-icons';
 import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
 import { API_URL, apiFetch } from '../../config/api';
+import ConfirmModal from '../../components/ConfirmModal';
 import LoadingState from '../../components/LoadingState';
 
 type StatusFilter = 'TODAS' | 'EN_REVISION' | 'ACTIVA' | 'INACTIVA';
@@ -48,6 +50,7 @@ const formatDate = (value?: string | null): string => {
 
 const AdminApps: React.FC = () => {
   const { user } = useAuth();
+  const { showToast } = useToast();
   const userId = user?.id ?? null;
   const [apps, setApps] = useState<AdminAppItem[]>([]);
   const [reloadKey, setReloadKey] = useState(0);
@@ -55,6 +58,7 @@ const AdminApps: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('TODAS');
   const [updatingId, setUpdatingId] = useState<number | null>(null);
+  const [pendingSelloApp, setPendingSelloApp] = useState<{ id: number; currentSello: boolean } | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
 
   const requestKey = userId !== null ? `${userId}:${reloadKey}` : null;
@@ -93,22 +97,32 @@ const AdminApps: React.FC = () => {
     };
   }, [requestKey]);
 
-  const toggleSello = async (appId: number, currentSello: boolean) => {
+  const toggleSello = (appId: number, currentSello: boolean) => {
     if (!user) return;
-    const action = currentSello ? 'retirar' : 'otorgar';
-    if (!window.confirm(`¿Estás seguro de que deseas ${action} el Sello de Calidad a esta aplicación?`)) return;
+    setPendingSelloApp({ id: appId, currentSello });
+  };
 
+  const confirmToggleSello = async () => {
+    if (!user || !pendingSelloApp) return;
+    const { id: appId, currentSello } = pendingSelloApp;
+    setPendingSelloApp(null);
     setErrorMsg('');
     try {
       const res = await apiFetch(`${API_URL}/admin/apps/${appId}/sello`, { method: 'PUT' });
       if (res.ok) {
         setReloadKey(prev => prev + 1);
+        showToast(
+          currentSello ? 'Sello de Calidad retirado correctamente.' : 'Sello de Calidad otorgado correctamente.',
+          'success'
+        );
       } else {
         setErrorMsg('No se pudo actualizar el Sello de Calidad.');
+        showToast('No se pudo actualizar el Sello de Calidad.', 'error');
       }
     } catch (err) {
       console.error(err);
       setErrorMsg('Error de conexión al actualizar el Sello de Calidad.');
+      showToast('Error de conexión al actualizar el Sello de Calidad.', 'error');
     }
   };
 
@@ -372,6 +386,18 @@ const AdminApps: React.FC = () => {
         </table>
       </div>
       )}
+
+      <ConfirmModal
+        isOpen={pendingSelloApp !== null}
+        title={pendingSelloApp?.currentSello ? 'Retirar Sello de Calidad' : 'Otorgar Sello de Calidad'}
+        message={`¿Estás seguro de que deseas ${pendingSelloApp?.currentSello ? 'retirar' : 'otorgar'} el Sello de Calidad a esta aplicación?`}
+        confirmText={pendingSelloApp?.currentSello ? 'Retirar Sello' : 'Otorgar Sello'}
+        variant={pendingSelloApp?.currentSello ? 'danger' : 'primary'}
+        onConfirm={() => {
+          void confirmToggleSello();
+        }}
+        onCancel={() => setPendingSelloApp(null)}
+      />
     </div>
   );
 };

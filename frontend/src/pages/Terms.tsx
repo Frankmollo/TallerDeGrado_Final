@@ -51,7 +51,7 @@ const Terms: React.FC = () => {
         </h2>
         <p style={paragraphStyle}>
           El presente documento establece las condiciones legales que rigen el uso del Marketplace{' '}
-          <strong>NexusApp (AppSwap)</strong>, desarrollado para la comunidad de la{' '}
+          <strong>NexusApp</strong>, desarrollado para la comunidad de la{' '}
           <strong>Universidad Autónoma Gabriel René Moreno (U.A.G.R.M.)</strong>. Al acceder o
           utilizar nuestra plataforma para la compra o venta de código fuente, aceptas estar
           legalmente sujeto a estos términos.

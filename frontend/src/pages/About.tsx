@@ -85,7 +85,7 @@ const About: React.FC = () => {
           </li>
           <li style={{ marginBottom: '1rem' }}>
             <strong style={{ color: '#38bdf8' }}>Calidad Técnica y Funcional:</strong> Buscamos la
-            excelencia en cada componente del sistema, garantizando que AppSwap cumpla con los más
+            excelencia en cada componente del sistema, garantizando que NexusApp cumpla con los más
             altos estándares de seguridad, rendimiento, escalabilidad y usabilidad.
           </li>
         </ul>

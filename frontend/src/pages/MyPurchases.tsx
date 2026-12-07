@@ -12,6 +12,7 @@ import {
   faStarHalfAlt
 } from '@fortawesome/free-solid-svg-icons';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { API_URL, apiFetch } from '../config/api';
 
 interface PurchasedApp {
@@ -31,6 +32,7 @@ interface Compra {
 
 const MyPurchases: React.FC = () => {
   const { user } = useAuth();
+  const { showToast } = useToast();
   const userId = user?.id;
   const userRole = user?.rol;
   const isBuyer = Boolean(userId && userRole === 'COMPRADOR');
@@ -101,7 +103,7 @@ const MyPurchases: React.FC = () => {
       const res = await apiFetch(`${API_URL}/apps/${appId}/download`);
       if (!res.ok) {
         const data = (await res.json().catch(() => ({}))) as { detail?: string };
-        alert(data.detail || 'No se pudo descargar el código fuente.');
+        showToast(data.detail || 'No se pudo descargar el código fuente.', 'error');
         return;
       }
 
@@ -120,7 +122,7 @@ const MyPurchases: React.FC = () => {
       link.remove();
       URL.revokeObjectURL(objectUrl);
     } catch {
-      alert('Error de conexión al descargar el archivo.');
+      showToast('Error de conexión al descargar el archivo.', 'error');
     } finally {
       setDownloadingAppId(null);
     }
@@ -144,7 +146,7 @@ const MyPurchases: React.FC = () => {
         setReviewAppId(null);
         setReviewText('');
         setReviewStars(5);
-        alert('Reseña guardada con éxito.');
+        showToast('Reseña guardada con éxito.', 'success');
       } else {
         setReviewError(data.detail || 'Error al guardar la reseña.');
       }
