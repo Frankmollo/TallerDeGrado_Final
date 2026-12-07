@@ -2,37 +2,31 @@ import React from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faBookOpen } from '@fortawesome/free-solid-svg-icons';
 
-const cardStyle: React.CSSProperties = {
-  backgroundColor: '#1e293b',
-  padding: '2rem',
-  borderRadius: '12px',
-  marginBottom: '2rem',
-};
-
 const headingStyle: React.CSSProperties = {
-  color: '#f8fafc',
-  borderBottom: '1px solid #334155',
-  paddingBottom: '0.5rem',
+  color: 'var(--text-primary)',
+  borderBottom: '1px solid var(--border-color)',
+  paddingBottom: '0.65rem',
   marginBottom: '1rem',
+  fontSize: '1.3rem',
 };
 
 const bodyTextStyle: React.CSSProperties = {
-  lineHeight: '1.6',
-  color: '#cbd5e1',
+  lineHeight: '1.7',
+  color: 'var(--text-secondary)',
 };
 
 const UserGuide: React.FC = () => {
   return (
     <div
-      className="container"
-      style={{ padding: '4rem 2rem', maxWidth: '900px', margin: '0 auto', color: '#e2e8f0' }}
+      className="container animate-fade-in"
+      style={{ padding: '4rem 2rem', maxWidth: '900px', margin: '0 auto', color: 'var(--text-primary)' }}
     >
-      <h1 style={{ textAlign: 'center', marginBottom: '3rem', fontSize: '2.5rem', color: '#38bdf8' }}>
-        <FontAwesomeIcon icon={faBookOpen} style={{ marginRight: '12px' }} />
-        Guía de Usuarios (NexusApp Marketplace)
+      <h1 style={{ textAlign: 'center', marginBottom: '3rem', fontSize: '2.4rem', color: 'var(--text-primary)' }}>
+        <FontAwesomeIcon icon={faBookOpen} style={{ marginRight: '12px', color: 'var(--primary)' }} />
+        Guía de Usuarios (<span className="text-gradient">NexusApp</span>)
       </h1>
 
-      <div style={cardStyle}>
+      <div className="info-page-card" style={{ marginBottom: '1.75rem' }}>
         <h2 style={headingStyle}>1. ¿Cómo registrarse en la plataforma?</h2>
         <p style={bodyTextStyle}>
           Para comenzar a explorar o vender, necesitas una cuenta. Dirígete a la parte superior
@@ -43,7 +37,7 @@ const UserGuide: React.FC = () => {
         </p>
       </div>
 
-      <div style={cardStyle}>
+      <div className="info-page-card" style={{ marginBottom: '1.75rem' }}>
         <h2 style={headingStyle}>2. ¿Cómo comprar con Stripe Checkout?</h2>
         <ol style={{ ...bodyTextStyle, paddingLeft: '1.5rem' }}>
           <li style={{ marginBottom: '0.5rem' }}>
@@ -68,7 +62,7 @@ const UserGuide: React.FC = () => {
         </ol>
       </div>
 
-      <div style={cardStyle}>
+      <div className="info-page-card" style={{ marginBottom: '1.75rem' }}>
         <h2 style={headingStyle}>3. ¿Cómo publicar una Aplicación? (Para Vendedores)</h2>
         <p style={{ ...bodyTextStyle, marginBottom: '1rem' }}>
           Si te registraste como vendedor, ingresa a <strong>Mi Portafolio</strong> (
@@ -89,7 +83,7 @@ const UserGuide: React.FC = () => {
         </ul>
       </div>
 
-      <div style={cardStyle}>
+      <div className="info-page-card" style={{ marginBottom: '1.75rem' }}>
         <h2 style={headingStyle}>4. Progressive Web App (PWA)</h2>
         <p style={bodyTextStyle}>
           No necesitas descargar nuestra app de la PlayStore. Al entrar desde tu navegador móvil

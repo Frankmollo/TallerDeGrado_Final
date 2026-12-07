@@ -10,8 +10,11 @@ import {
   faCheck,
   faBars,
   faTimes,
+  faSun,
+  faMoon,
 } from '@fortawesome/free-solid-svg-icons';
 import { useAuth, type NotificationItem } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 import './Navbar.css';
 
 function renderNotificationMessage(message?: string | null) {
@@ -28,6 +31,7 @@ function renderNotificationMessage(message?: string | null) {
 
 const Navbar: React.FC = () => {
   const { user, logout, notifications, unreadCount, markAsRead, requestPushPermission } = useAuth();
+  const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
   const currentRoute = `${location.pathname}${location.search}`;
@@ -123,6 +127,15 @@ const Navbar: React.FC = () => {
         </div>
 
         <div className="nav-auth">
+          <button
+            type="button"
+            className="theme-toggle-btn"
+            onClick={toggleTheme}
+            aria-label={theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+            title={theme === 'dark' ? 'Modo claro' : 'Modo oscuro'}
+          >
+            <FontAwesomeIcon icon={theme === 'dark' ? faSun : faMoon} />
+          </button>
           {user ? (
             <div className="user-menu">
               <div style={{ position: 'relative' }}>
@@ -346,6 +359,15 @@ const Navbar: React.FC = () => {
           </div>
 
           <div className="mobile-drawer-auth">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="btn btn-outline mobile-auth-btn"
+              aria-label={theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+            >
+              <FontAwesomeIcon icon={theme === 'dark' ? faSun : faMoon} />
+              {theme === 'dark' ? 'Modo Claro' : 'Modo Oscuro'}
+            </button>
             {user ? (
               <>
                 <Link

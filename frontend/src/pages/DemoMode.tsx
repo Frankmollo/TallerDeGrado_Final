@@ -46,10 +46,10 @@ const DemoMode: React.FC = () => {
       className="container"
       style={{ padding: '4rem 2rem', maxWidth: '800px', margin: '0 auto', textAlign: 'center' }}
     >
-      <h1 style={{ fontSize: '2.5rem', marginBottom: '1rem', color: '#f8fafc' }}>
-        Modo Demostración <FontAwesomeIcon icon={faRocket} style={{ color: '#38bdf8' }} />
+      <h1 style={{ fontSize: '2.5rem', marginBottom: '1rem', color: 'var(--text-primary)' }}>
+        Modo Demostración <FontAwesomeIcon icon={faRocket} style={{ color: 'var(--primary)' }} />
       </h1>
-      <p style={{ color: '#94a3b8', marginBottom: '3rem', fontSize: '1.1rem' }}>
+      <p style={{ color: 'var(--text-secondary)', marginBottom: '3rem', fontSize: '1.1rem' }}>
         Selecciona un perfil de prueba para explorar la plataforma con datos pre-cargados
         (aplicaciones, ventas y reseñas reales simuladas).
       </p>
@@ -93,10 +93,10 @@ const DemoMode: React.FC = () => {
           >
             <FontAwesomeIcon icon={faStore} />
           </div>
-          <h2 style={{ fontSize: '1.5rem', marginBottom: '1rem', color: '#f8fafc' }}>
+          <h2 style={{ fontSize: '1.5rem', marginBottom: '1rem', color: 'var(--text-primary)' }}>
             Vendedor Demo
           </h2>
-          <p style={{ color: '#94a3b8', marginBottom: '2rem', fontSize: '0.9rem' }}>
+          <p style={{ color: 'var(--text-secondary)', marginBottom: '2rem', fontSize: '0.9rem' }}>
             Entra como <strong>Carlos Software</strong>. Verás aplicaciones publicadas, un dashboard
             con gráficos de ventas, reseñas recibidas y el flujo para subir nuevas apps con IA.
           </p>
@@ -127,12 +127,12 @@ const DemoMode: React.FC = () => {
           >
             <FontAwesomeIcon icon={faShoppingCart} />
           </div>
-          <h2 style={{ fontSize: '1.5rem', marginBottom: '1rem', color: '#f8fafc' }}>
+          <h2 style={{ fontSize: '1.5rem', marginBottom: '1rem', color: 'var(--text-primary)' }}>
             Comprador Demo
           </h2>
-          <p style={{ color: '#94a3b8', marginBottom: '2rem', fontSize: '0.9rem' }}>
+          <p style={{ color: 'var(--text-secondary)', marginBottom: '2rem', fontSize: '0.9rem' }}>
             Entra como <strong>Juan Comprador</strong>. Explora el Marketplace lleno de
-            aplicaciones, realiza compras con pagos QR simulados y revisa tu historial.
+            aplicaciones, realiza compras con Stripe Checkout y revisa tu biblioteca.
           </p>
           <button
             className="btn btn-primary"

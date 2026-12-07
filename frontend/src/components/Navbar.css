@@ -105,7 +105,7 @@
     left: 0;
     right: 0;
     padding: 20px 24px 24px;
-    background: rgba(15, 23, 42, 0.98);
+    background: var(--drawer-bg);
     backdrop-filter: blur(16px);
     border-bottom: 1px solid var(--glass-border, rgba(255, 255, 255, 0.12));
     box-shadow: 0 20px 40px rgba(0, 0, 0, 0.55);

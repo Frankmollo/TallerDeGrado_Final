@@ -4,42 +4,44 @@ import { faBullseye, faEye, faStar } from '@fortawesome/free-solid-svg-icons';
 
 const pageStyle: React.CSSProperties = {
   padding: '4rem 2rem',
-  maxWidth: '800px',
+  maxWidth: '860px',
   margin: '0 auto',
-  color: '#e2e8f0',
+  color: 'var(--text-primary)',
 };
 
 const titleStyle: React.CSSProperties = {
   textAlign: 'center',
   marginBottom: '3rem',
-  fontSize: '2.5rem',
-  color: '#38bdf8',
+  fontSize: '2.4rem',
+  color: 'var(--text-primary)',
 };
 
 const sectionStyle: React.CSSProperties = {
-  marginBottom: '3rem',
+  marginBottom: '1.75rem',
 };
 
 const headingStyle: React.CSSProperties = {
-  fontSize: '1.8rem',
-  color: '#f8fafc',
-  borderBottom: '2px solid #1e293b',
-  paddingBottom: '0.5rem',
+  fontSize: '1.5rem',
+  color: 'var(--text-primary)',
+  borderBottom: '1px solid var(--border-color)',
+  paddingBottom: '0.65rem',
   marginBottom: '1rem',
 };
 
 const paragraphStyle: React.CSSProperties = {
-  fontSize: '1.1rem',
+  fontSize: '1.05rem',
   lineHeight: '1.8',
-  color: '#cbd5e1',
+  color: 'var(--text-secondary)',
 };
 
 const About: React.FC = () => {
   return (
-    <div className="container" style={pageStyle}>
-      <h1 style={titleStyle}>Acerca de NexusApp U.A.G.R.M.</h1>
+    <div className="container animate-fade-in" style={pageStyle}>
+      <h1 style={titleStyle}>
+        Acerca de <span className="text-gradient">NexusApp</span> U.A.G.R.M.
+      </h1>
 
-      <section style={sectionStyle}>
+      <section className="info-page-card" style={sectionStyle}>
         <h2 style={headingStyle}>
           <FontAwesomeIcon icon={faBullseye} style={{ color: '#ef4444', marginRight: '8px' }} />
           Nuestra Misión
@@ -55,7 +57,7 @@ const About: React.FC = () => {
         </p>
       </section>
 
-      <section style={sectionStyle}>
+      <section className="info-page-card" style={sectionStyle}>
         <h2 style={headingStyle}>
           <FontAwesomeIcon icon={faEye} style={{ color: '#3b82f6', marginRight: '8px' }} />
           Nuestra Visión
@@ -70,21 +72,21 @@ const About: React.FC = () => {
         </p>
       </section>
 
-      <section>
+      <section className="info-page-card">
         <h2 style={headingStyle}>
           <FontAwesomeIcon icon={faStar} style={{ color: '#f59e0b', marginRight: '8px' }} />
           Nuestros Valores
         </h2>
         <ul style={{ ...paragraphStyle, paddingLeft: '1.5rem' }}>
           <li style={{ marginBottom: '1rem' }}>
-            <strong style={{ color: '#38bdf8' }}>Compromiso con la Universidad:</strong>{' '}
+            <strong style={{ color: 'var(--primary)' }}>Compromiso con la Universidad:</strong>{' '}
             Comprendemos las necesidades tecnológicas y académicas de la U.A.G.R.M. y de sus
             distintas facultades, por lo que trabajamos para ofrecer una solución que promueva la
             excelencia educativa, la innovación digital y el emprendimiento estudiantil mediante el
             uso responsable y eficiente de la tecnología.
           </li>
           <li style={{ marginBottom: '1rem' }}>
-            <strong style={{ color: '#38bdf8' }}>Calidad Técnica y Funcional:</strong> Buscamos la
+            <strong style={{ color: 'var(--primary)' }}>Calidad Técnica y Funcional:</strong> Buscamos la
             excelencia en cada componente del sistema, garantizando que NexusApp cumpla con los más
             altos estándares de seguridad, rendimiento, escalabilidad y usabilidad.
           </li>

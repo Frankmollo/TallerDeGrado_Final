@@ -443,7 +443,7 @@ const Marketplace: React.FC = () => {
         )}
       </div>
 
-      <div style={{ display: 'flex', gap: '16px', marginBottom: '40px', flexWrap: 'wrap' }}>
+      <div className="market-toolbar" style={{ marginBottom: '32px' }}>
         <div
           className={`form-control ${isAiSearch ? 'ai-search-active-wrapper' : ''}`}
           style={{
@@ -765,9 +765,9 @@ const Marketplace: React.FC = () => {
               const rawCover = getCoverRawUrl(app);
               const coverImage = buildCoverBackgroundImage(rawCover);
               return (
-                <div key={app.id} className="glass-card" style={{ padding: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+                <div key={app.id} className="market-card">
                   <div style={{
-                    height: '160px',
+                    aspectRatio: '16 / 9',
                     background: 'var(--surface-hover)',
                     backgroundImage: coverImage,
                     backgroundSize: 'cover',
@@ -780,40 +780,35 @@ const Marketplace: React.FC = () => {
                   }}>
                     {!rawCover && <FontAwesomeIcon icon={faBoxOpen} style={{ fontSize: '48px', color: 'var(--border-color)' }} />}
                     {app.sello_calidad && (
-                      <div style={{
-                        position: 'absolute',
-                        top: '10px',
-                        right: '10px',
-                        background: 'linear-gradient(135deg, #059669, #10b981)',
-                        borderRadius: '8px',
-                        padding: '5px 10px',
-                        fontSize: '0.72rem',
-                        fontWeight: 700,
-                        color: 'white',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '5px',
-                        boxShadow: '0 2px 10px rgba(16,185,129,0.5)',
-                        letterSpacing: '0.3px'
-                      }}>
-                        <FontAwesomeIcon icon={faShieldHalved} /> Verificado
-                      </div>
+                      <span
+                        className="grade-a-badge"
+                        style={{
+                          position: 'absolute',
+                          top: '12px',
+                          right: '12px',
+                        }}
+                      >
+                        <FontAwesomeIcon icon={faShieldHalved} /> Grado A
+                      </span>
                     )}
                   </div>
 
-                  <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', flex: 1 }}>
+                  <div style={{ padding: '22px', display: 'flex', flexDirection: 'column', flex: 1 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '12px' }}>
-                      <h3 style={{ fontSize: '1.2rem', margin: 0, lineHeight: 1.3 }}>{app.titulo}</h3>
-                      <span style={{
-                        background: 'rgba(16, 185, 129, 0.1)',
-                        color: 'var(--success)',
-                        padding: '4px 8px',
-                        borderRadius: '4px',
-                        fontSize: '0.85rem',
-                        fontWeight: 600,
-                        flexShrink: 0,
-                        marginLeft: '12px'
-                      }}>
+                      <h3 style={{ fontSize: '1.15rem', margin: 0, lineHeight: 1.3 }}>{app.titulo}</h3>
+                      <span
+                        className="font-mono"
+                        style={{
+                          background: 'rgba(16, 185, 129, 0.12)',
+                          color: 'var(--success)',
+                          padding: '4px 10px',
+                          borderRadius: '8px',
+                          fontSize: '0.85rem',
+                          fontWeight: 700,
+                          flexShrink: 0,
+                          marginLeft: '12px'
+                        }}
+                      >
                         Bs. {app.precio_venta.toFixed(2)}
                       </span>
                     </div>
@@ -828,7 +823,7 @@ const Marketplace: React.FC = () => {
                     <p style={{
                       color: 'var(--text-secondary)',
                       fontSize: '0.9rem',
-                      marginBottom: '24px',
+                      marginBottom: '20px',
                       flex: 1,
                       display: '-webkit-box',
                       WebkitLineClamp: app.razon_ia ? 2 : 3,
@@ -838,22 +833,12 @@ const Marketplace: React.FC = () => {
                       {app.descripcion}
                     </p>
 
-                    <div style={{ marginBottom: '20px' }}>
+                    <div style={{ marginBottom: '18px' }}>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
                         <FontAwesomeIcon icon={faMicrochip} style={{ color: 'var(--text-secondary)', fontSize: '0.8rem' }} />
                         {techs.length > 0 ? (
                           techs.map((tech, idx) => (
-                            <span
-                              key={`${tech}-${idx}`}
-                              style={{
-                                background: 'rgba(59,130,246,0.1)',
-                                color: 'var(--primary)',
-                                padding: '3px 9px',
-                                borderRadius: '5px',
-                                fontSize: '0.78rem',
-                                fontWeight: 600
-                              }}
-                            >
+                            <span key={`${tech}-${idx}`} className="tech-pill">
                               {tech}
                             </span>
                           ))
@@ -863,8 +848,8 @@ const Marketplace: React.FC = () => {
                       </div>
                     </div>
 
-                    <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', marginBottom: '24px', fontSize: '0.85rem' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', marginBottom: '20px', fontSize: '0.85rem' }}>
+                      <div className="font-mono" style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0, color: 'var(--text-secondary)' }}>
                         <FontAwesomeIcon
                           icon={faStar}
                           style={{ color: app.promedio_resenas && app.promedio_resenas > 0 ? '#fbbf24' : 'var(--text-secondary)' }}
