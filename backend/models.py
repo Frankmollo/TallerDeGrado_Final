@@ -1,5 +1,6 @@
 import datetime
 import enum
+import secrets
 
 from sqlalchemy import (
     Boolean,
@@ -23,6 +24,14 @@ from database import Base
 
 def utc_now() -> datetime.datetime:
     return datetime.datetime.now(datetime.timezone.utc)
+
+
+def generate_license_key() -> str:
+    year = utc_now().year
+    part_a = secrets.token_hex(2).upper()
+    part_b = secrets.token_hex(2).upper()
+    part_c = secrets.token_hex(2).upper()
+    return f"NXS-{year}-{part_a}-{part_b}-{part_c}"
 
 
 class RolUsuario(enum.Enum):
@@ -306,6 +315,13 @@ class Transaccion(Base):
 
     id = Column(Integer, primary_key=True)
     stripe_session_id = Column(String(255), nullable=True, unique=True, index=True)
+    clave_licencia = Column(String(40), nullable=True, unique=True, index=True)
+    tipo_licencia = Column(
+        String(30),
+        nullable=False,
+        default="COMERCIAL",
+        server_default=text("'COMERCIAL'"),
+    )
     monto_pagado = Column(Numeric(10, 2), nullable=False)
     estado_pago = Column(
         String(20),

@@ -21,6 +21,8 @@ def _serialize_purchase(transaccion: models.Transaccion) -> dict:
         "monto": float(transaccion.monto_pagado),
         "fecha": transaccion.fecha,
         "estado": transaccion.estado_pago,
+        "clave_licencia": transaccion.clave_licencia,
+        "tipo_licencia": transaccion.tipo_licencia or "COMERCIAL",
         "aplicacion": {
             "id": transaccion.aplicacion.id,
             "titulo": transaccion.aplicacion.titulo,
@@ -102,10 +104,16 @@ def ver_mis_compras(
         models.Transaccion.estado_pago == models.EstadoPago.COMPLETADO.value,
     ).all()
     compras = []
+    updated_keys = False
     for transaccion in transacciones:
         if not transaccion.aplicacion:
             continue
+        if not transaccion.clave_licencia:
+            transaccion.clave_licencia = models.generate_license_key()
+            updated_keys = True
         compras.append(_serialize_purchase(transaccion))
+    if updated_keys:
+        db.commit()
     return compras
 
 

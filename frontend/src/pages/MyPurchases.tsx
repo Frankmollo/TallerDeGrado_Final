@@ -9,7 +9,9 @@ import {
   faBoxOpen,
   faStar,
   faCommentDots,
-  faStarHalfAlt
+  faStarHalfAlt,
+  faKey,
+  faCopy
 } from '@fortawesome/free-solid-svg-icons';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -27,6 +29,8 @@ interface Compra {
   monto: number;
   fecha: string;
   estado: string;
+  clave_licencia?: string | null;
+  tipo_licencia?: string | null;
   aplicacion: PurchasedApp;
 }
 
@@ -157,6 +161,15 @@ const MyPurchases: React.FC = () => {
     }
   };
 
+  const handleCopyLicense = async (licenseKey: string) => {
+    try {
+      await navigator.clipboard.writeText(licenseKey);
+      showToast('Clave de licencia copiada al portapapeles.', 'success');
+    } catch {
+      showToast(`Clave de licencia: ${licenseKey}`, 'info');
+    }
+  };
+
   return (
     <div className="container" style={{ padding: '40px 24px', flex: 1 }}>
       <h1 style={{ fontSize: '2.5rem', marginBottom: '8px' }}>Mis Compras</h1>
@@ -215,6 +228,47 @@ const MyPurchases: React.FC = () => {
                   </span>
                 )}
               </div>
+              {compra.clave_licencia && (
+                <div
+                  style={{
+                    marginTop: '12px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '10px',
+                    padding: '6px 12px',
+                    borderRadius: '10px',
+                    background: 'var(--bg-color)',
+                    border: '1px solid var(--border-color)',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <FontAwesomeIcon icon={faKey} style={{ color: 'var(--primary)', fontSize: '0.85rem' }} />
+                  <span style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                    Licencia {compra.tipo_licencia || 'COMERCIAL'}:
+                  </span>
+                  <code className="font-mono" style={{ fontSize: '0.82rem', color: 'var(--text-primary)', fontWeight: 700 }}>
+                    {compra.clave_licencia}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyLicense(compra.clave_licencia ?? '')}
+                    aria-label={`Copiar clave de licencia de ${compra.aplicacion.titulo}`}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      padding: '3px 8px',
+                      borderRadius: '6px',
+                      background: 'var(--pill-bg)',
+                      color: 'var(--pill-text)',
+                      fontSize: '0.75rem',
+                      fontWeight: 600,
+                    }}
+                  >
+                    <FontAwesomeIcon icon={faCopy} /> Copiar
+                  </button>
+                </div>
+              )}
             </div>
 
             <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>

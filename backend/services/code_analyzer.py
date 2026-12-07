@@ -1,8 +1,9 @@
 import ast
 import hashlib
+import json
 import os
 import re
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 import zipfile
 
 MAX_ARCHIVE_SIZE_BYTES = 50 * 1024 * 1024
@@ -358,4 +359,116 @@ def analyze_zip_quality(zip_path: str) -> dict:
         "hallazgos_seguridad": hallazgos_textos,
         "criticos": critical_count,
         "aprobado_grado_a": aprobado_grado_a,
+    }
+
+
+def extract_sbom_from_zip(zip_path: str, max_items: int = 30) -> List[Dict[str, str]]:
+    if not zip_path or not os.path.exists(zip_path) or not zipfile.is_zipfile(zip_path):
+        return []
+
+    dependencies: List[Dict[str, str]] = []
+    seen = set()
+
+    try:
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            for info in zf.infolist():
+                if info.is_dir():
+                    continue
+                normalized = info.filename.replace("\\", "/")
+                parts = [p for p in normalized.split("/") if p]
+                if any(part.lower() in IGNORED_PATH_PARTS for part in parts):
+                    continue
+                filename = parts[-1].lower() if parts else ""
+
+                if filename == "package.json":
+                    try:
+                        raw = zf.read(info.filename)[:MAX_FILE_READ_BYTES].decode("utf-8", errors="ignore")
+                        parsed = json.loads(raw)
+                        for section in ("dependencies", "devDependencies"):
+                            deps_map = parsed.get(section)
+                            if not isinstance(deps_map, dict):
+                                continue
+                            for pkg_name, pkg_ver in deps_map.items():
+                                key = ("npm", str(pkg_name).lower())
+                                if key in seen:
+                                    continue
+                                seen.add(key)
+                                dependencies.append({
+                                    "nombre": str(pkg_name),
+                                    "version": str(pkg_ver),
+                                    "ecosistema": "npm",
+                                })
+                                if len(dependencies) >= max_items:
+                                    return dependencies
+                    except (ValueError, KeyError, OSError):
+                        continue
+
+                elif filename == "requirements.txt":
+                    try:
+                        raw = zf.read(info.filename)[:MAX_FILE_READ_BYTES].decode("utf-8", errors="ignore")
+                        for line in raw.splitlines():
+                            cleaned = line.strip()
+                            if not cleaned or cleaned.startswith("#") or cleaned.startswith("-"):
+                                continue
+                            match = re.match(r"^([A-Za-z0-9_.\-]+)\s*([=<>!~]+.+)?$", cleaned)
+                            if not match:
+                                continue
+                            pkg_name = match.group(1)
+                            pkg_ver = (match.group(2) or "*").strip()
+                            key = ("pip", pkg_name.lower())
+                            if key in seen:
+                                continue
+                            seen.add(key)
+                            dependencies.append({
+                                "nombre": pkg_name,
+                                "version": pkg_ver,
+                                "ecosistema": "pip",
+                            })
+                            if len(dependencies) >= max_items:
+                                return dependencies
+                    except (ValueError, KeyError, OSError):
+                        continue
+    except (zipfile.BadZipFile, OSError):
+        return []
+
+    return dependencies
+
+
+def compute_trl_level(
+    has_code: bool,
+    has_readme: bool,
+    has_tests: bool,
+    has_deps: bool,
+    has_demo: bool,
+    audit_score: Optional[int],
+    has_grade_a: bool,
+) -> Dict[str, object]:
+    if has_grade_a and has_demo and has_tests and (audit_score or 0) >= 85:
+        return {
+            "nivel": 8,
+            "etiqueta": "TRL 8 — Sistema Completo y Calificado",
+            "descripcion": "Código auditado Grado A con pruebas, dependencias declaradas y demo operativa.",
+        }
+    if has_grade_a and (has_demo or (audit_score or 0) >= 75):
+        return {
+            "nivel": 7,
+            "etiqueta": "TRL 7 — Demostración en Entorno Operativo",
+            "descripcion": "Software validado con Sello Grado A y listo para adopción en PyMEs.",
+        }
+    if has_code and has_deps and (has_readme or has_tests):
+        return {
+            "nivel": 6,
+            "etiqueta": "TRL 6 — Prototipo Validado",
+            "descripcion": "Arquitectura estructurada con dependencias reproducibles y documentación base.",
+        }
+    if has_code:
+        return {
+            "nivel": 5,
+            "etiqueta": "TRL 5 — Validación en Entorno Relevante",
+            "descripcion": "Código fuente empaquetado disponible para auditoría y pruebas técnicas.",
+        }
+    return {
+        "nivel": 4,
+        "etiqueta": "TRL 4 — Prueba de Concepto Académica",
+        "descripcion": "Registro inicial en fase de estructuración.",
     }

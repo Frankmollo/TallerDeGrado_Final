@@ -197,3 +197,10 @@ class ResenaResponse(BaseModel):
     comentario: str
     fecha: datetime
     usuario_id: int
+    autor_nombre: Optional[str] = None
+    compra_verificada: bool = False
+
+
+class InquiryCreate(BaseModel):
+    mensaje: str = Field(..., min_length=10, max_length=1000)
+    presupuesto_estimado: Optional[str] = Field(default=None, max_length=80)

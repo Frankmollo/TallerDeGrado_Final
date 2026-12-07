@@ -176,6 +176,8 @@ async def _complete_purchase_transaction(
         return
 
     tx.estado_pago = models.EstadoPago.COMPLETADO.value
+    if not tx.clave_licencia:
+        tx.clave_licencia = models.generate_license_key()
     db.commit()
 
     if tx.aplicacion:

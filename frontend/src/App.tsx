@@ -29,6 +29,7 @@ const UserGuide = lazy(() => import('./pages/UserGuide'));
 const DemoMode = lazy(() => import('./pages/DemoMode'));
 const Terms = lazy(() => import('./pages/Terms'));
 const Privacy = lazy(() => import('./pages/Privacy'));
+const DeveloperProfile = lazy(() => import('./pages/DeveloperProfile'));
 
 function NotFound() {
   return (
@@ -116,6 +117,7 @@ function MainLayout() {
             <Route path="/demo" element={<DemoMode />} />
             <Route path="/terms" element={<Terms />} />
             <Route path="/privacy" element={<Privacy />} />
+            <Route path="/developer/:id" element={<DeveloperProfile />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>

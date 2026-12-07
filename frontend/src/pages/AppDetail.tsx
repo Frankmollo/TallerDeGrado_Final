@@ -28,7 +28,10 @@ import {
   faFileCode,
   faHistory,
   faExclamationCircle,
-  faFingerprint
+  faFingerprint,
+  faPaperPlane,
+  faCubes,
+  faRocket
 } from '@fortawesome/free-solid-svg-icons';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -74,6 +77,8 @@ interface ReviewItem {
   estrellas: number;
   comentario: string;
   fecha: string;
+  autor_nombre?: string | null;
+  compra_verificada?: boolean;
 }
 
 interface ArchiveFileItem {
@@ -114,10 +119,24 @@ interface QualityAuditInfo {
   fecha_auditoria: string;
 }
 
+interface SbomDependencyItem {
+  nombre: string;
+  version: string;
+  ecosistema: string;
+}
+
+interface TrlInfo {
+  nivel: number;
+  etiqueta: string;
+  descripcion: string;
+}
+
 interface AppStructurePayload {
   estructura: ArchiveStructure | null;
   versiones: AppVersionItem[];
   ultima_auditoria: QualityAuditInfo | null;
+  sbom?: SbomDependencyItem[];
+  trl?: TrlInfo | null;
 }
 
 type ArchitectureTab = 'structure' | 'audit' | 'versions';
@@ -188,6 +207,10 @@ const AppDetail: React.FC = () => {
     tab: 'structure'
   });
   const [loadingPurchase, setLoadingPurchase] = useState(false);
+  const [showInquiryModal, setShowInquiryModal] = useState(false);
+  const [inquiryMessage, setInquiryMessage] = useState('');
+  const [inquiryBudget, setInquiryBudget] = useState('');
+  const [submittingInquiry, setSubmittingInquiry] = useState(false);
 
   const [activeImageState, setActiveImageState] = useState<{ appId?: string; index: number }>({
     appId: id,
@@ -291,6 +314,35 @@ const AppDetail: React.FC = () => {
       isCancelled = true;
     };
   }, [id, userId, userRole]);
+
+  const handleInquirySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!app || !user) return;
+    setSubmittingInquiry(true);
+    try {
+      const res = await apiFetch(`${API_URL}/apps/${app.id}/inquiries`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mensaje: inquiryMessage.trim(),
+          presupuesto_estimado: inquiryBudget.trim() || undefined,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { detail?: string; message?: string };
+      if (res.ok) {
+        showToast(data.message || 'Solicitud enviada al desarrollador.', 'success');
+        setShowInquiryModal(false);
+        setInquiryMessage('');
+        setInquiryBudget('');
+      } else {
+        showToast(data.detail || 'No se pudo enviar la solicitud.', 'error');
+      }
+    } catch {
+      showToast('Error de conexión al enviar la solicitud.', 'error');
+    } finally {
+      setSubmittingInquiry(false);
+    }
+  };
 
   if (loading) {
     return <LoadingState variant="detail" message="Cargando detalles de la aplicación..." />;
@@ -510,7 +562,12 @@ const AppDetail: React.FC = () => {
             </div>
             <div style={{ display: 'flex', flexDirection: 'column' }}>
               <span style={{ color: 'var(--text-secondary)', fontSize: '0.75rem', lineHeight: 1 }}>Desarrollador</span>
-              <span style={{ color: '#fff', fontWeight: 600, fontSize: '1rem', lineHeight: 1.2 }}>{vendedor?.nombre || 'Cargando...'}</span>
+              <Link
+                to={`/developer/${app.vendedor_id}`}
+                style={{ color: 'var(--text-primary)', fontWeight: 600, fontSize: '1rem', lineHeight: 1.2, textDecoration: 'underline', textUnderlineOffset: '3px' }}
+              >
+                {vendedor?.nombre || 'Cargando...'}
+              </Link>
             </div>
           </div>
 
@@ -733,7 +790,43 @@ const AppDetail: React.FC = () => {
                       <span style={{ background: 'rgba(139,92,246,0.12)', color: 'var(--accent)', border: '1px solid rgba(139,92,246,0.25)', borderRadius: '8px', padding: '6px 12px', fontSize: '0.85rem', fontWeight: 600 }}>
                         Tamaño total: {formatFileSize(structureData.estructura.tamano_total_bytes)}
                       </span>
+                      {structureData.trl && (
+                        <span
+                          title={structureData.trl.descripcion}
+                          style={{
+                            background: 'rgba(16,185,129,0.14)',
+                            color: 'var(--success)',
+                            border: '1px solid rgba(16,185,129,0.3)',
+                            borderRadius: '8px',
+                            padding: '6px 12px',
+                            fontSize: '0.85rem',
+                            fontWeight: 700,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                          }}
+                        >
+                          <FontAwesomeIcon icon={faRocket} />
+                          {structureData.trl.etiqueta}
+                        </span>
+                      )}
                     </div>
+
+                    {structureData.sbom && structureData.sbom.length > 0 && (
+                      <div style={{ background: 'var(--bg-color)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '14px 16px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px', fontSize: '0.86rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                          <FontAwesomeIcon icon={faCubes} style={{ color: 'var(--primary)' }} />
+                          SBOM — Dependencias Detectadas ({structureData.sbom.length})
+                        </div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                          {structureData.sbom.slice(0, 18).map(dep => (
+                            <span key={`${dep.ecosistema}-${dep.nombre}`} className="tech-pill">
+                              {dep.nombre} {dep.version !== '*' ? dep.version : ''} ({dep.ecosistema})
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
 
                     {Object.keys(structureData.estructura.extensiones).length > 0 && (
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
@@ -987,18 +1080,43 @@ const AppDetail: React.FC = () => {
               <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
                 {reviews.map(review => (
                   <div key={review.id} style={{ padding: '20px', background: 'var(--surface-hover)', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '12px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', color: '#fbbf24' }}>
-                        {[1, 2, 3, 4, 5].map(star => (
-                          <FontAwesomeIcon
-                            key={star}
-                            icon={star <= review.estrellas ? faStar : (star - 0.5 === review.estrellas ? faStarHalfAlt : faStar)}
-                            style={{ opacity: star <= Math.ceil(review.estrellas) ? 1 : 0.3 }}
-                          />
-                        ))}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', color: '#fbbf24' }}>
+                          {[1, 2, 3, 4, 5].map(star => (
+                            <FontAwesomeIcon
+                              key={star}
+                              icon={star <= review.estrellas ? faStar : (star - 0.5 === review.estrellas ? faStarHalfAlt : faStar)}
+                              style={{ opacity: star <= Math.ceil(review.estrellas) ? 1 : 0.3 }}
+                            />
+                          ))}
+                        </div>
+                        {review.autor_nombre && (
+                          <span style={{ fontWeight: 600, fontSize: '0.9rem', color: 'var(--text-primary)' }}>
+                            {review.autor_nombre}
+                          </span>
+                        )}
+                        {review.compra_verificada && (
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '5px',
+                              padding: '2px 9px',
+                              borderRadius: '999px',
+                              background: 'rgba(16,185,129,0.14)',
+                              color: 'var(--success)',
+                              border: '1px solid rgba(16,185,129,0.3)',
+                              fontSize: '0.74rem',
+                              fontWeight: 700,
+                            }}
+                          >
+                            <FontAwesomeIcon icon={faCheckCircle} /> Compra Verificada
+                          </span>
+                        )}
                       </div>
                       <div style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-                        {new Date(review.fecha).toLocaleDateString()}
+                        {new Date(review.fecha).toLocaleDateString('es-BO')}
                       </div>
                     </div>
                     <p style={{ color: 'var(--text-primary)', margin: 0, fontSize: '1.05rem', lineHeight: 1.6 }}>{review.comentario}</p>
@@ -1034,7 +1152,7 @@ const AppDetail: React.FC = () => {
                   gap: '10px',
                   textDecoration: 'none',
                   borderColor: 'rgba(139,92,246,0.45)',
-                  color: '#c4b5fd'
+                  color: 'var(--accent)'
                 }}
               >
                 <FontAwesomeIcon icon={faExternalLinkAlt} />
@@ -1087,23 +1205,43 @@ const AppDetail: React.FC = () => {
                 )}
 
                 {user && (
-                  <button
-                    onClick={() => setShowReportModal(true)}
-                    className="btn btn-outline"
-                    style={{
-                      width: '100%',
-                      marginTop: '12px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '8px',
-                      color: '#ef4444',
-                      borderColor: 'rgba(239,68,68,0.3)',
-                      fontSize: '0.9rem'
-                    }}
-                  >
-                    <FontAwesomeIcon icon={faFlag} /> Reportar Aplicación
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setShowInquiryModal(true)}
+                      className="btn btn-outline"
+                      style={{
+                        width: '100%',
+                        marginTop: '12px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '8px',
+                        color: 'var(--primary)',
+                        borderColor: 'rgba(59,130,246,0.35)',
+                        fontSize: '0.9rem'
+                      }}
+                    >
+                      <FontAwesomeIcon icon={faPaperPlane} /> Solicitar Personalización
+                    </button>
+                    <button
+                      onClick={() => setShowReportModal(true)}
+                      className="btn btn-outline"
+                      style={{
+                        width: '100%',
+                        marginTop: '10px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '8px',
+                        color: '#ef4444',
+                        borderColor: 'rgba(239,68,68,0.3)',
+                        fontSize: '0.9rem'
+                      }}
+                    >
+                      <FontAwesomeIcon icon={faFlag} /> Reportar Aplicación
+                    </button>
+                  </>
                 )}
               </>
             ) : user.rol === 'ADMIN' ? (
@@ -1127,7 +1265,7 @@ const AppDetail: React.FC = () => {
             <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
               <FontAwesomeIcon icon={faCodeBranch} style={{ color: 'var(--primary)', fontSize: '1.2rem', marginTop: '2px' }} />
               <div>
-                <h4 style={{ margin: '0 0 4px 0', fontSize: '1rem', color: '#fff' }}>Código Garantizado</h4>
+                <h4 style={{ margin: '0 0 4px 0', fontSize: '1rem', color: 'var(--text-primary)' }}>Código Garantizado</h4>
                 <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
                   Revisamos que el código compile y se entregue tal como se describe.
                 </p>
@@ -1138,6 +1276,78 @@ const AppDetail: React.FC = () => {
       </div>
 
       <AIChatbot appId={app.id} />
+
+      {showInquiryModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Solicitar personalización al desarrollador"
+          onClick={() => setShowInquiryModal(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(2, 6, 23, 0.72)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '20px',
+            zIndex: 2100,
+          }}
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            className="glass-card"
+            style={{ width: 'min(520px, 100%)', padding: '28px' }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+              <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <FontAwesomeIcon icon={faPaperPlane} style={{ color: 'var(--primary)' }} />
+                Solicitar Personalización
+              </h3>
+              <button type="button" onClick={() => setShowInquiryModal(false)} aria-label="Cerrar solicitud" style={{ color: 'var(--text-secondary)' }}>
+                <FontAwesomeIcon icon={faTimes} />
+              </button>
+            </div>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: '18px' }}>
+              Envía tu requerimiento a <strong>{vendedor?.nombre || 'el desarrollador'}</strong> para adaptar{' '}
+              <strong>{app.titulo}</strong> a tu empresa.
+            </p>
+            <form onSubmit={handleInquirySubmit}>
+              <div className="form-group">
+                <label className="form-label">¿Qué adaptación necesitas?</label>
+                <textarea
+                  className="form-control"
+                  required
+                  minLength={10}
+                  rows={4}
+                  value={inquiryMessage}
+                  onChange={e => setInquiryMessage(e.target.value)}
+                  placeholder="Ej: Necesitamos soporte para 3 sucursales y facturación local..."
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Presupuesto estimado (opcional)</label>
+                <input
+                  type="text"
+                  className="form-control"
+                  value={inquiryBudget}
+                  onChange={e => setInquiryBudget(e.target.value)}
+                  placeholder="Ej: Bs. 800 - Bs. 1.500"
+                />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+                <button type="button" className="btn btn-outline" onClick={() => setShowInquiryModal(false)}>
+                  Cancelar
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={submittingInquiry}>
+                  {submittingInquiry ? 'Enviando...' : 'Enviar Solicitud'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {showDocModal && (
         <div style={{

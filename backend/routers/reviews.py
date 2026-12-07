@@ -72,4 +72,30 @@ def create_review(
 
 @router.get("/{app_id}", response_model=List[schemas.ResenaResponse])
 def get_reviews(app_id: int, db: Session = Depends(get_db)):
-    return db.query(models.Resena).filter(models.Resena.aplicacion_id == app_id).all()
+    resenas = (
+        db.query(models.Resena)
+        .filter(models.Resena.aplicacion_id == app_id)
+        .order_by(models.Resena.fecha.desc())
+        .all()
+    )
+    verified_buyer_ids = {
+        row[0]
+        for row in db.query(models.Transaccion.comprador_id)
+        .filter(
+            models.Transaccion.aplicacion_id == app_id,
+            models.Transaccion.estado_pago == models.EstadoPago.COMPLETADO.value,
+        )
+        .all()
+    }
+    return [
+        schemas.ResenaResponse(
+            id=resena.id,
+            estrellas=resena.estrellas,
+            comentario=resena.comentario,
+            fecha=resena.fecha,
+            usuario_id=resena.usuario_id,
+            autor_nombre=resena.usuario.nombre if resena.usuario else "Usuario",
+            compra_verificada=resena.usuario_id in verified_buyer_ids,
+        )
+        for resena in resenas
+    ]

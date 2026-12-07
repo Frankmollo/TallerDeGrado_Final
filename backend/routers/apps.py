@@ -406,6 +406,97 @@ def get_categorias(db: Session = Depends(get_db)):
     return db.query(models.Categoria).all()
 
 
+@router.get("/licenses/verify/{clave}")
+def verify_license_key(clave: str, db: Session = Depends(get_db)):
+    normalized = clave.strip().upper()
+    tx = (
+        db.query(models.Transaccion)
+        .filter(
+            models.Transaccion.clave_licencia == normalized,
+            models.Transaccion.estado_pago == models.EstadoPago.COMPLETADO.value,
+        )
+        .first()
+    )
+    if not tx or not tx.aplicacion:
+        return {
+            "valida": False,
+            "clave_licencia": normalized,
+            "mensaje": "Clave de licencia no encontrada o inactiva.",
+        }
+
+    buyer_name = tx.comprador.nombre if tx.comprador else "Comprador"
+    masked_buyer = f"{buyer_name[:2]}***" if len(buyer_name) > 2 else "***"
+    return {
+        "valida": True,
+        "clave_licencia": tx.clave_licencia,
+        "tipo_licencia": tx.tipo_licencia or "COMERCIAL",
+        "fecha_emision": tx.fecha,
+        "titular": masked_buyer,
+        "aplicacion": {
+            "id": tx.aplicacion.id,
+            "titulo": tx.aplicacion.titulo,
+        },
+    }
+
+
+@router.get("/developer/{seller_id}")
+def get_developer_public_profile(seller_id: int, db: Session = Depends(get_db)):
+    seller = db.query(models.Usuario).filter(models.Usuario.id == seller_id).first()
+    if not seller:
+        raise HTTPException(status_code=404, detail="Desarrollador no encontrado")
+
+    active_apps = (
+        db.query(models.Aplicacion)
+        .filter(
+            models.Aplicacion.vendedor_id == seller_id,
+            models.Aplicacion.estado == models.EstadoApp.ACTIVA.value,
+        )
+        .order_by(models.Aplicacion.fecha_publicacion.desc())
+        .all()
+    )
+    rated_scores = [app.promedio_resenas for app in active_apps if app.promedio_resenas > 0]
+    promedio_global = round(sum(rated_scores) / len(rated_scores), 1) if rated_scores else 0.0
+    apps_grado_a = sum(1 for app in active_apps if app.sello_calidad)
+
+    return {
+        "desarrollador": {
+            "id": seller.id,
+            "nombre": seller.nombre,
+            "descripcion": seller.descripcion,
+            "foto_url": seller.foto_url,
+            "plan_suscripcion": seller.plan_suscripcion,
+            "fecha_registro": seller.fecha_registro,
+        },
+        "metricas": {
+            "total_apps": len(active_apps),
+            "apps_grado_a": apps_grado_a,
+            "promedio_resenas": promedio_global,
+        },
+        "aplicaciones": [
+            {
+                "id": app.id,
+                "titulo": app.titulo,
+                "descripcion": app.descripcion,
+                "tecnologia": app.tecnologia,
+                "precio_venta": float(app.precio_venta),
+                "sello_calidad": bool(app.sello_calidad),
+                "promedio_resenas": app.promedio_resenas,
+                "imagenes_urls": app.imagenes_urls,
+                "imagenes": [
+                    {
+                        "id": img.id,
+                        "url": img.url,
+                        "orden": img.orden,
+                        "es_principal": img.es_principal,
+                    }
+                    for img in app.imagenes
+                ],
+            }
+            for app in active_apps
+        ],
+    }
+
+
 @router.get("/portfolio/{seller_id}")
 def get_portfolio(
     seller_id: int,
@@ -437,12 +528,14 @@ def get_app_structure(
         "extensiones": {},
         "archivos": [],
     }
+    sbom = []
     resolved_zip = _resolve_existing_zip_path(app.url_codigo)
     if resolved_zip:
         try:
             estructura = code_analyzer.extract_archive_structure(resolved_zip[0])
         except ValueError:
             pass
+        sbom = code_analyzer.extract_sbom_from_zip(resolved_zip[0])
 
     versiones = (
         db.query(models.AplicacionVersion)
@@ -456,11 +549,54 @@ def get_app_structure(
         .order_by(models.AuditoriaCalidad.fecha_auditoria.desc())
         .first()
     )
+    trl = code_analyzer.compute_trl_level(
+        has_code=estructura["total_archivos"] > 0,
+        has_readme=bool(ultima_auditoria.tiene_readme) if ultima_auditoria else False,
+        has_tests=bool(ultima_auditoria.tiene_tests) if ultima_auditoria else False,
+        has_deps=bool(sbom) or (bool(ultima_auditoria.tiene_dependencias) if ultima_auditoria else False),
+        has_demo=bool(app.demo_url),
+        audit_score=ultima_auditoria.puntaje_total if ultima_auditoria else None,
+        has_grade_a=bool(app.sello_calidad),
+    )
 
     return {
         "estructura": estructura,
         "versiones": [_serialize_version(version) for version in versiones],
         "ultima_auditoria": _serialize_quality_audit(ultima_auditoria),
+        "sbom": sbom,
+        "trl": trl,
+    }
+
+
+@router.post("/{app_id}/inquiries")
+async def create_customization_inquiry(
+    app_id: int,
+    payload: schemas.InquiryCreate,
+    current_user: models.Usuario = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    app = db.query(models.Aplicacion).filter(models.Aplicacion.id == app_id).first()
+    if not app:
+        raise HTTPException(status_code=404, detail="Aplicación no encontrada")
+
+    budget_part = (
+        f" | Presupuesto estimado: {payload.presupuesto_estimado.strip()}"
+        if payload.presupuesto_estimado and payload.presupuesto_estimado.strip()
+        else ""
+    )
+    message_text = (
+        f"**{current_user.nombre}** ({current_user.correo}) solicitó personalización para "
+        f"'{app.titulo}'{budget_part}: {payload.mensaje.strip()}"
+    )
+    await enviar_notificacion(
+        db,
+        app.vendedor_id,
+        "Solicitud de Personalización",
+        message_text,
+    )
+    return {
+        "status": "sent",
+        "message": "Tu solicitud fue enviada al desarrollador.",
     }
 
 

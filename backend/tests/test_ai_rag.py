@@ -1,6 +1,8 @@
+import re
 import zipfile
 
-from services import ai_service
+import models
+from services import ai_service, code_analyzer
 
 
 def test_extract_relevant_code_context_prioritizes_matching_files(tmp_path):
@@ -76,3 +78,31 @@ def test_compare_apps_with_ai_deterministic_fallback(monkeypatch):
     assert "CRM Pro" in report
     assert "ERP Lite" in report
     assert "Farmacia PyME" in report
+
+
+def test_sbom_extraction_and_trl_computation(tmp_path):
+    zip_path = tmp_path / "fullstack.zip"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr("backend/requirements.txt", "fastapi==0.115.0\nsqlalchemy>=2.0\n")
+        zf.writestr("frontend/package.json", '{"dependencies": {"react": "^19.0.0", "vite": "^8.0.0"}}')
+
+    sbom = code_analyzer.extract_sbom_from_zip(str(zip_path))
+    names = {item["nombre"] for item in sbom}
+
+    assert {"fastapi", "sqlalchemy", "react", "vite"}.issubset(names)
+
+    trl = code_analyzer.compute_trl_level(
+        has_code=True,
+        has_readme=True,
+        has_tests=True,
+        has_deps=True,
+        has_demo=True,
+        audit_score=90,
+        has_grade_a=True,
+    )
+    assert trl["nivel"] == 8
+
+
+def test_generate_license_key_format():
+    key = models.generate_license_key()
+    assert re.match(r"^NXS-\d{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$", key)
