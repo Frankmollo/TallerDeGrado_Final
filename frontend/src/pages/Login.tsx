@@ -80,10 +80,11 @@ const Login: React.FC = () => {
 
         <form onSubmit={handleSubmit}>
           <div className="form-group">
-            <label className="form-label">Correo electrónico</label>
+            <label htmlFor="login-email" className="form-label">Correo electrónico</label>
             <div style={{ position: 'relative' }}>
               <FontAwesomeIcon icon={faEnvelope} style={inputIconStyle} />
               <input
+                id="login-email"
                 type="email"
                 className="form-control"
                 required
@@ -97,7 +98,7 @@ const Login: React.FC = () => {
 
           <div className="form-group">
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-              <label className="form-label" style={{ marginBottom: 0 }}>
+              <label htmlFor="login-password" className="form-label" style={{ marginBottom: 0 }}>
                 Contraseña
               </label>
               <Link
@@ -110,6 +111,7 @@ const Login: React.FC = () => {
             <div style={{ position: 'relative' }}>
               <FontAwesomeIcon icon={faLock} style={inputIconStyle} />
               <input
+                id="login-password"
                 type="password"
                 className="form-control"
                 required

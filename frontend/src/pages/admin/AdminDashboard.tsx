@@ -127,9 +127,14 @@ const AdminDashboard: React.FC = () => {
     return <div style={{ color: '#F87171' }}>{error || 'No hay estadísticas disponibles.'}</div>;
   }
 
+  const adminCount = Math.max(
+    0,
+    stats.usuarios.total - stats.usuarios.compradores - stats.usuarios.vendedores
+  );
   const pieData: ChartEntry[] = [
     { name: 'Compradores', value: stats.usuarios.compradores, color: '#3B82F6' },
     { name: 'Vendedores', value: stats.usuarios.vendedores, color: '#8B5CF6' },
+    ...(adminCount > 0 ? [{ name: 'Administradores', value: adminCount, color: '#10B981' }] : []),
   ];
 
   const totalPieUsers = pieData.reduce((acc, item) => acc + item.value, 0);
@@ -153,7 +158,7 @@ const AdminDashboard: React.FC = () => {
         <p style={{ color: '#94A3B8', margin: 0 }}>Bienvenido al centro de mando del Marketplace.</p>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '24px', marginBottom: '32px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '18px', marginBottom: '32px' }}>
         {kpiCards.map(kpi => (
           <div
             key={kpi.title}
@@ -161,19 +166,19 @@ const AdminDashboard: React.FC = () => {
               background: '#111827',
               border: '1px solid rgba(255,255,255,0.06)',
               borderRadius: '16px',
-              padding: '24px',
+              padding: '20px',
               display: 'flex',
               alignItems: 'center',
-              gap: '20px',
+              gap: '16px',
               boxShadow: '0 4px 12px rgba(0,0,0,0.2)',
             }}
           >
-            <div style={{ width: '56px', height: '56px', borderRadius: '12px', background: `${kpi.color}18`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <FontAwesomeIcon icon={kpi.icon} style={{ fontSize: '24px', color: kpi.color }} />
+            <div style={{ width: '48px', height: '48px', borderRadius: '12px', background: `${kpi.color}18`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+              <FontAwesomeIcon icon={kpi.icon} style={{ fontSize: '20px', color: kpi.color }} />
             </div>
-            <div>
-              <p style={{ margin: '0 0 4px 0', color: '#94A3B8', fontSize: '0.85rem', fontWeight: 600 }}>{kpi.title}</p>
-              <p className="font-mono" style={{ margin: 0, color: 'white', fontSize: '1.65rem', fontWeight: 800 }}>
+            <div style={{ minWidth: 0 }}>
+              <p style={{ margin: '0 0 4px 0', color: '#94A3B8', fontSize: '0.82rem', fontWeight: 600 }}>{kpi.title}</p>
+              <p className="font-mono" style={{ margin: 0, color: 'white', fontSize: '1.4rem', fontWeight: 800, whiteSpace: 'nowrap' }}>
                 {kpi.value}
               </p>
             </div>
@@ -201,6 +206,7 @@ const AdminDashboard: React.FC = () => {
                   cornerRadius={6}
                   dataKey="value"
                   stroke="none"
+                  animationDuration={400}
                 >
                   {pieData.map((entry, index) => (
                     <Cell key={`cell-${index}`} fill={entry.color} />
@@ -272,7 +278,7 @@ const AdminDashboard: React.FC = () => {
                   contentStyle={adminTooltipStyle}
                   formatter={(value) => [Number(value ?? 0), 'Aplicaciones']}
                 />
-                <Bar dataKey="value" radius={[8, 8, 0, 0]} maxBarSize={72}>
+                <Bar dataKey="value" radius={[8, 8, 0, 0]} maxBarSize={72} animationDuration={400}>
                   {appsData.map((entry, index) => (
                     <Cell key={`cell-${index}`} fill={entry.color} />
                   ))}
@@ -293,7 +299,7 @@ const AdminDashboard: React.FC = () => {
           <h2 style={{ fontSize: '1.35rem', fontWeight: 700, color: 'white', margin: '0 0 16px 0' }}>
             Rendimiento e Impacto de la IA
           </h2>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '20px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '18px' }}>
             <div style={{ background: '#111827', border: '1px solid rgba(255,255,255,0.06)', borderRadius: '14px', padding: '20px', display: 'flex', alignItems: 'center', gap: '16px' }}>
               <div style={{ width: '48px', height: '48px', borderRadius: '12px', background: 'rgba(245,158,11,0.14)', color: '#FBBF24', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <FontAwesomeIcon icon={faShieldHalved} style={{ fontSize: '20px' }} />

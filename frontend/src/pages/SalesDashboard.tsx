@@ -367,7 +367,7 @@ const SalesDashboard: React.FC = () => {
                       contentStyle={tooltipStyle}
                       formatter={(value) => [`Bs. ${Number(value ?? 0).toFixed(2)}`, 'Ingresos']}
                     />
-                    <Bar dataKey="Ventas" fill="url(#salesBarGradient)" radius={[8, 8, 0, 0]} maxBarSize={44}>
+                    <Bar dataKey="Ventas" fill="url(#salesBarGradient)" radius={[8, 8, 0, 0]} maxBarSize={44} animationDuration={400}>
                       <LabelList
                         dataKey="Ventas"
                         position="top"
@@ -404,6 +404,7 @@ const SalesDashboard: React.FC = () => {
                       stroke="#3b82f6"
                       strokeWidth={3}
                       fill="url(#salesAreaGradient)"
+                      animationDuration={400}
                       activeDot={{ r: 6, fill: '#8b5cf6', stroke: '#ffffff', strokeWidth: 2 }}
                     />
                   </AreaChart>
@@ -446,6 +447,7 @@ const SalesDashboard: React.FC = () => {
                       cornerRadius={6}
                       dataKey="Ingresos"
                       stroke="none"
+                      animationDuration={400}
                     >
                       {topApps.map((_, index) => (
                         <Cell key={`cell-${index}`} fill={TOP_APPS_PALETTE[index % TOP_APPS_PALETTE.length]} />
@@ -538,6 +540,7 @@ const SalesDashboard: React.FC = () => {
                       cornerRadius={6}
                       dataKey="value"
                       stroke="none"
+                      animationDuration={400}
                     >
                       {categorySales.map((_, index) => (
                         <Cell key={`cell-cat-${index}`} fill={CATEGORY_PALETTE[index % CATEGORY_PALETTE.length]} />
