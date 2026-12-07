@@ -13,8 +13,31 @@ import {
   faBoxOpen,
   faWandMagicSparkles,
   faMicrophone,
-  faShieldHalved
+  faShieldHalved,
+  faScaleBalanced,
+  faTimes,
+  faCheck
 } from '@fortawesome/free-solid-svg-icons';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+
+interface CompareAppSummary {
+  id: number;
+  titulo: string;
+  descripcion: string;
+  tecnologia: string;
+  precio_venta: number;
+  sello_calidad: boolean;
+  puntaje_auditoria: number | null;
+  promedio_resenas: number;
+  visitas: number;
+}
+
+interface CompareResult {
+  app_1: CompareAppSummary;
+  app_2: CompareAppSummary;
+  analisis: string;
+}
 
 interface Categoria {
   id: number;
@@ -156,6 +179,11 @@ const Marketplace: React.FC = () => {
   const [showRecommendations, setShowRecommendations] = useState(false);
   const [recNonce, setRecNonce] = useState(0);
   const [loadedRecKey, setLoadedRecKey] = useState<string | null>(null);
+  const [compareList, setCompareList] = useState<AppItem[]>([]);
+  const [compareNeed, setCompareNeed] = useState('');
+  const [compareModalOpen, setCompareModalOpen] = useState(false);
+  const [compareLoading, setCompareLoading] = useState(false);
+  const [compareResult, setCompareResult] = useState<CompareResult | null>(null);
 
   const searchTerm = searchDraft.q === qParam ? searchDraft.value : qParam;
   const debouncedSearch = debouncedDraft.q === qParam ? debouncedDraft.value : qParam;
@@ -321,6 +349,66 @@ const Marketplace: React.FC = () => {
       isCancelled = true;
     };
   }, [activeRecKey, userId]);
+
+  useEffect(() => {
+    if (!compareModalOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setCompareModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [compareModalOpen]);
+
+  const toggleCompareApp = (app: AppItem) => {
+    setCompareList(prev => {
+      if (prev.some(item => item.id === app.id)) {
+        return prev.filter(item => item.id !== app.id);
+      }
+      if (prev.length >= 2) {
+        showToast('Puedes comparar hasta 2 aplicaciones a la vez.', 'info');
+        return prev;
+      }
+      return [...prev, app];
+    });
+  };
+
+  const handleRunCompare = async () => {
+    if (compareList.length !== 2) return;
+    if (!user) {
+      showToast('Inicia sesión para utilizar el Comparador con IA.', 'info');
+      return;
+    }
+
+    setCompareModalOpen(true);
+    setCompareLoading(true);
+    setCompareResult(null);
+
+    try {
+      const res = await apiFetch(`${API_URL}/ai/compare`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          app_id_1: compareList[0].id,
+          app_id_2: compareList[1].id,
+          necesidad: compareNeed.trim() || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.app_1 && data.app_2) {
+        setCompareResult(data as CompareResult);
+      } else {
+        showToast(data.detail || 'No se pudo generar la comparativa con IA.', 'error');
+        setCompareModalOpen(false);
+      }
+    } catch {
+      showToast('Error de conexión al comparar aplicaciones.', 'error');
+      setCompareModalOpen(false);
+    } finally {
+      setCompareLoading(false);
+    }
+  };
 
   useEffect(() => {
     if (!aiRequest) {
@@ -863,9 +951,23 @@ const Marketplace: React.FC = () => {
                       </div>
                     </div>
 
-                    <Link to={`/app/${app.id}`} className="btn btn-primary" style={{ width: '100%', textAlign: 'center' }}>
-                      Ver Detalles
-                    </Link>
+                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                      <Link to={`/app/${app.id}`} className="btn btn-primary" style={{ flex: 1, textAlign: 'center' }}>
+                        Ver Detalles
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => toggleCompareApp(app)}
+                        className={`btn ${compareList.some(item => item.id === app.id) ? 'btn-primary' : 'btn-outline'}`}
+                        style={{ padding: '10px 12px', flexShrink: 0 }}
+                        aria-label={`Comparar ${app.titulo}`}
+                        title="Seleccionar para comparar con IA"
+                      >
+                        <FontAwesomeIcon
+                          icon={compareList.some(item => item.id === app.id) ? faCheck : faScaleBalanced}
+                        />
+                      </button>
+                    </div>
                   </div>
                 </div>
               );
@@ -873,6 +975,208 @@ const Marketplace: React.FC = () => {
           </div>
         )}
       </div>
+
+      {compareList.length > 0 && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: '20px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            width: 'min(920px, calc(100vw - 24px))',
+            background: 'var(--surface-color)',
+            border: '1px solid var(--primary)',
+            borderRadius: '16px',
+            padding: '14px 18px',
+            boxShadow: 'var(--card-shadow)',
+            zIndex: 900,
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: '12px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', flex: '1 1 260px' }}>
+            <FontAwesomeIcon icon={faScaleBalanced} style={{ color: 'var(--primary)' }} />
+            {compareList.map(item => (
+              <span
+                key={item.id}
+                className="tech-pill"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '5px 10px' }}
+              >
+                {item.titulo}
+                <button
+                  type="button"
+                  onClick={() => toggleCompareApp(item)}
+                  aria-label={`Quitar ${item.titulo} de la comparativa`}
+                  style={{ color: 'inherit', padding: 0, display: 'inline-flex' }}
+                >
+                  <FontAwesomeIcon icon={faTimes} />
+                </button>
+              </span>
+            ))}
+            {compareList.length < 2 && (
+              <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                Selecciona 1 app más para comparar
+              </span>
+            )}
+          </div>
+
+          <input
+            type="text"
+            className="form-control"
+            value={compareNeed}
+            onChange={e => setCompareNeed(e.target.value)}
+            placeholder="¿Para qué negocio la necesitas? (opcional)"
+            style={{ flex: '1 1 200px', padding: '8px 12px', fontSize: '0.86rem' }}
+          />
+
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => {
+                setCompareList([]);
+                setCompareNeed('');
+              }}
+            >
+              Limpiar
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={compareList.length !== 2 || compareLoading}
+              onClick={() => void handleRunCompare()}
+            >
+              <FontAwesomeIcon icon={faWandMagicSparkles} />
+              Comparar con IA
+            </button>
+          </div>
+        </div>
+      )}
+
+      {compareModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Comparador de Aplicaciones con IA"
+          onClick={() => setCompareModalOpen(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(2, 6, 23, 0.72)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '20px',
+            zIndex: 1100,
+          }}
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            style={{
+              width: 'min(820px, 100%)',
+              maxHeight: '88vh',
+              overflowY: 'auto',
+              background: 'var(--surface-color)',
+              border: '1px solid var(--border-color)',
+              borderRadius: '18px',
+              padding: '26px',
+              boxShadow: 'var(--card-shadow)',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', borderBottom: '1px solid var(--border-color)', paddingBottom: '14px' }}>
+              <h2 style={{ margin: 0, fontSize: '1.4rem', display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--text-primary)' }}>
+                <FontAwesomeIcon icon={faScaleBalanced} style={{ color: 'var(--primary)' }} />
+                Comparador Inteligente de Aplicaciones
+              </h2>
+              <button
+                type="button"
+                onClick={() => setCompareModalOpen(false)}
+                aria-label="Cerrar comparador"
+                style={{ color: 'var(--text-secondary)', fontSize: '1.1rem', padding: '6px' }}
+              >
+                <FontAwesomeIcon icon={faTimes} />
+              </button>
+            </div>
+
+            {compareLoading ? (
+              <div style={{ padding: '48px 16px', textAlign: 'center', color: 'var(--text-secondary)' }}>
+                <FontAwesomeIcon icon={faSpinner} spin style={{ fontSize: '2rem', color: 'var(--primary)', marginBottom: '12px' }} />
+                <p style={{ margin: 0 }}>Analizando arquitectura, calidad Grado A y relación precio-valor...</p>
+              </div>
+            ) : compareResult ? (
+              <>
+                <div className="table-scroll-container" style={{ marginBottom: '20px' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '520px' }}>
+                    <thead>
+                      <tr style={{ borderBottom: '1px solid var(--border-color)', textAlign: 'left', color: 'var(--text-secondary)', fontSize: '0.84rem' }}>
+                        <th style={{ padding: '12px' }}>Criterio</th>
+                        <th style={{ padding: '12px', color: 'var(--text-primary)' }}>{compareResult.app_1.titulo}</th>
+                        <th style={{ padding: '12px', color: 'var(--text-primary)' }}>{compareResult.app_2.titulo}</th>
+                      </tr>
+                    </thead>
+                    <tbody style={{ fontSize: '0.9rem' }}>
+                      <tr style={{ borderBottom: '1px solid var(--border-color)' }}>
+                        <td style={{ padding: '12px', color: 'var(--text-secondary)' }}>Precio</td>
+                        <td className="font-mono" style={{ padding: '12px', fontWeight: 700, color: 'var(--success)' }}>Bs. {compareResult.app_1.precio_venta.toFixed(2)}</td>
+                        <td className="font-mono" style={{ padding: '12px', fontWeight: 700, color: 'var(--success)' }}>Bs. {compareResult.app_2.precio_venta.toFixed(2)}</td>
+                      </tr>
+                      <tr style={{ borderBottom: '1px solid var(--border-color)' }}>
+                        <td style={{ padding: '12px', color: 'var(--text-secondary)' }}>Sello Grado A</td>
+                        <td style={{ padding: '12px' }}>{compareResult.app_1.sello_calidad ? 'Verificado' : 'Sin sello'}</td>
+                        <td style={{ padding: '12px' }}>{compareResult.app_2.sello_calidad ? 'Verificado' : 'Sin sello'}</td>
+                      </tr>
+                      <tr style={{ borderBottom: '1px solid var(--border-color)' }}>
+                        <td style={{ padding: '12px', color: 'var(--text-secondary)' }}>Puntaje AST</td>
+                        <td className="font-mono" style={{ padding: '12px' }}>
+                          {compareResult.app_1.puntaje_auditoria !== null ? `${compareResult.app_1.puntaje_auditoria}/100` : 'Sin auditar'}
+                        </td>
+                        <td className="font-mono" style={{ padding: '12px' }}>
+                          {compareResult.app_2.puntaje_auditoria !== null ? `${compareResult.app_2.puntaje_auditoria}/100` : 'Sin auditar'}
+                        </td>
+                      </tr>
+                      <tr style={{ borderBottom: '1px solid var(--border-color)' }}>
+                        <td style={{ padding: '12px', color: 'var(--text-secondary)' }}>Valoración</td>
+                        <td className="font-mono" style={{ padding: '12px' }}>{compareResult.app_1.promedio_resenas.toFixed(1)} ★</td>
+                        <td className="font-mono" style={{ padding: '12px' }}>{compareResult.app_2.promedio_resenas.toFixed(1)} ★</td>
+                      </tr>
+                      <tr>
+                        <td style={{ padding: '12px', color: 'var(--text-secondary)' }}>Tecnologías</td>
+                        <td style={{ padding: '12px' }}>{compareResult.app_1.tecnologia || 'No especificada'}</td>
+                        <td style={{ padding: '12px' }}>{compareResult.app_2.tecnologia || 'No especificada'}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <div
+                  className="markdown-reader"
+                  style={{
+                    background: 'var(--bg-color)',
+                    border: '1px solid var(--border-color)',
+                    borderRadius: '14px',
+                    padding: '18px 20px',
+                    marginBottom: '20px',
+                  }}
+                >
+                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{compareResult.analisis}</ReactMarkdown>
+                </div>
+
+                <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                  <Link to={`/app/${compareResult.app_1.id}`} className="btn btn-outline btn-sm" onClick={() => setCompareModalOpen(false)}>
+                    Ir a {compareResult.app_1.titulo}
+                  </Link>
+                  <Link to={`/app/${compareResult.app_2.id}`} className="btn btn-primary btn-sm" onClick={() => setCompareModalOpen(false)}>
+                    Ir a {compareResult.app_2.titulo}
+                  </Link>
+                </div>
+              </>
+            ) : null}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

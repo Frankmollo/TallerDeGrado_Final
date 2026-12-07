@@ -50,3 +50,29 @@ def test_normalize_chat_history_limits_and_maps_roles():
     assert len(normalized) == ai_service.MAX_CHAT_HISTORY_TURNS
     assert normalized[0]["content"] == "mensaje 4"
     assert normalized[1]["role"] == "assistant"
+
+
+def test_compare_apps_with_ai_deterministic_fallback(monkeypatch):
+    monkeypatch.setattr(ai_service, "client", None)
+    app1 = {
+        "id": 1,
+        "titulo": "CRM Pro",
+        "tecnologia": "React, FastAPI",
+        "precio_venta": 250.0,
+        "sello_calidad": True,
+        "puntaje_auditoria": 88,
+    }
+    app2 = {
+        "id": 2,
+        "titulo": "ERP Lite",
+        "tecnologia": "Vue, Django",
+        "precio_venta": 180.0,
+        "sello_calidad": False,
+        "puntaje_auditoria": 64,
+    }
+
+    report = ai_service.compare_apps_with_ai(app1, app2, "Farmacia PyME")
+
+    assert "CRM Pro" in report
+    assert "ERP Lite" in report
+    assert "Farmacia PyME" in report

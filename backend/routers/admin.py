@@ -143,6 +143,16 @@ def get_dashboard_stats(
         or 0
     )
 
+    apps_grado_a = db.query(models.Aplicacion).filter(
+        models.Aplicacion.sello_calidad == True
+    ).count()
+    total_auditorias = db.query(models.AuditoriaCalidad).count()
+    puntaje_promedio_raw = db.query(func.avg(models.AuditoriaCalidad.puntaje_total)).scalar()
+    puntaje_promedio_ast = round(float(puntaje_promedio_raw), 1) if puntaje_promedio_raw is not None else 0.0
+    consultas_busqueda_ia = int(db.query(func.sum(models.Usuario.consultas_ia)).scalar() or 0)
+    mensajes_chat_rag = int(db.query(func.sum(models.Usuario.mensajes_chat_ia)).scalar() or 0)
+    manuales_generados = int(db.query(func.sum(models.Usuario.manuales_generados_mes)).scalar() or 0)
+
     return {
         "usuarios": {
             "total": total_usuarios,
@@ -156,6 +166,14 @@ def get_dashboard_stats(
         },
         "ingresos_totales": ingresos_totales,
         "tasa_actividad": tasa_actividad,
+        "ia": {
+            "apps_grado_a": apps_grado_a,
+            "total_auditorias": total_auditorias,
+            "puntaje_promedio_ast": puntaje_promedio_ast,
+            "consultas_busqueda_ia": consultas_busqueda_ia,
+            "mensajes_chat_rag": mensajes_chat_rag,
+            "manuales_generados": manuales_generados,
+        },
     }
 
 

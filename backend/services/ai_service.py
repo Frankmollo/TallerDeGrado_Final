@@ -668,3 +668,66 @@ def generate_recommendations(
     except Exception as exc:
         print(f"Error en generate_recommendations: {exc}")
         return []
+
+
+def _build_deterministic_comparison(
+    app1: Dict[str, Any],
+    app2: Dict[str, Any],
+    necesidad: Optional[str] = None,
+) -> str:
+    precio1 = float(app1.get("precio_venta") or 0)
+    precio2 = float(app2.get("precio_venta") or 0)
+    economica = app1["titulo"] if precio1 <= precio2 else app2["titulo"]
+    score1 = app1.get("puntaje_auditoria") or 0
+    score2 = app2.get("puntaje_auditoria") or 0
+    mejor_calidad = (
+        app1["titulo"]
+        if (bool(app1.get("sello_calidad")), score1) >= (bool(app2.get("sello_calidad")), score2)
+        else app2["titulo"]
+    )
+    lines = [
+        f"### Comparativa Técnica: {app1['titulo']} vs {app2['titulo']}",
+        f"- **{app1['titulo']}:** Stack `{app1.get('tecnologia') or 'N/A'}`, precio `Bs. {precio1:.2f}`, Sello Grado A: {'Sí' if app1.get('sello_calidad') else 'No'}.",
+        f"- **{app2['titulo']}:** Stack `{app2.get('tecnologia') or 'N/A'}`, precio `Bs. {precio2:.2f}`, Sello Grado A: {'Sí' if app2.get('sello_calidad') else 'No'}.",
+        f"- **Mejor relación de precio:** `{economica}` ofrece la inversión inicial más accesible.",
+        f"- **Respaldo técnico:** `{mejor_calidad}` lidera en verificación de calidad y auditoría.",
+    ]
+    if necesidad:
+        lines.append(f"- **Contexto indicado:** *{necesidad.strip()}*.")
+    lines.append(
+        f"\n**Veredicto:** Elige **{mejor_calidad}** si priorizas calidad verificada, o **{economica}** si buscas optimizar presupuesto."
+    )
+    return "\n".join(lines)
+
+
+def compare_apps_with_ai(
+    app1: Dict[str, Any],
+    app2: Dict[str, Any],
+    necesidad: Optional[str] = None,
+) -> str:
+    fallback = _build_deterministic_comparison(app1, app2, necesidad)
+    if not client:
+        return fallback
+
+    payload = {
+        "app_1": app1,
+        "app_2": app2,
+        "necesidad_usuario": (necesidad or "Evaluación general para PyME o proyecto").strip(),
+    }
+    prompt = "\n".join([
+        "Eres un arquitecto de software asesorando a un comprador en un marketplace universitario.",
+        "Compara estas dos aplicaciones usando exclusivamente los datos JSON provistos:",
+        json.dumps(payload, ensure_ascii=False),
+        "",
+        "Redacta una comparativa clara en Markdown en español con:",
+        "1. Fortalezas clave de cada aplicación (2 viñetas por app).",
+        "2. Relación calidad-precio (considerando Sello Grado A, puntaje AST y precio en Bs.).",
+        "3. **Veredicto final:** recomendación directa de cuál elegir según la necesidad indicada.",
+        "Sé conciso (máximo 180 palabras), sin saludos ni despedidas.",
+    ])
+
+    try:
+        analysis = _request_chat_completion(prompt).strip()
+        return analysis or fallback
+    except Exception:
+        return fallback

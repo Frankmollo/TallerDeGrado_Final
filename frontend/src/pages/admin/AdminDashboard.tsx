@@ -1,7 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
-import { faUsers, faBox, faDollarSign, faChartPie } from '@fortawesome/free-solid-svg-icons';
+import {
+  faUsers,
+  faBox,
+  faDollarSign,
+  faChartPie,
+  faShieldHalved,
+  faMicrochip,
+  faRobot,
+  faBookOpen,
+} from '@fortawesome/free-solid-svg-icons';
 import {
   BarChart,
   Bar,
@@ -31,6 +40,14 @@ interface AdminStats {
     total: number;
     activas: number;
     en_revision: number;
+  };
+  ia?: {
+    apps_grado_a: number;
+    total_auditorias: number;
+    puntaje_promedio_ast: number;
+    consultas_busqueda_ia: number;
+    mensajes_chat_rag: number;
+    manuales_generados: number;
   };
 }
 
@@ -270,6 +287,63 @@ const AdminDashboard: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {stats.ia && (
+        <div style={{ marginTop: '32px' }}>
+          <h2 style={{ fontSize: '1.35rem', fontWeight: 700, color: 'white', margin: '0 0 16px 0' }}>
+            Rendimiento e Impacto de la IA
+          </h2>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '20px' }}>
+            <div style={{ background: '#111827', border: '1px solid rgba(255,255,255,0.06)', borderRadius: '14px', padding: '20px', display: 'flex', alignItems: 'center', gap: '16px' }}>
+              <div style={{ width: '48px', height: '48px', borderRadius: '12px', background: 'rgba(245,158,11,0.14)', color: '#FBBF24', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <FontAwesomeIcon icon={faShieldHalved} style={{ fontSize: '20px' }} />
+              </div>
+              <div>
+                <p style={{ margin: '0 0 4px 0', color: '#94A3B8', fontSize: '0.82rem', fontWeight: 600 }}>Apps Sello Grado A</p>
+                <p className="font-mono" style={{ margin: 0, color: 'white', fontSize: '1.45rem', fontWeight: 800 }}>
+                  {stats.ia.apps_grado_a}
+                </p>
+              </div>
+            </div>
+
+            <div style={{ background: '#111827', border: '1px solid rgba(255,255,255,0.06)', borderRadius: '14px', padding: '20px', display: 'flex', alignItems: 'center', gap: '16px' }}>
+              <div style={{ width: '48px', height: '48px', borderRadius: '12px', background: 'rgba(16,185,129,0.14)', color: '#34D399', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <FontAwesomeIcon icon={faMicrochip} style={{ fontSize: '20px' }} />
+              </div>
+              <div>
+                <p style={{ margin: '0 0 4px 0', color: '#94A3B8', fontSize: '0.82rem', fontWeight: 600 }}>Auditorías AST ({stats.ia.total_auditorias})</p>
+                <p className="font-mono" style={{ margin: 0, color: 'white', fontSize: '1.45rem', fontWeight: 800 }}>
+                  {stats.ia.puntaje_promedio_ast}/100
+                </p>
+              </div>
+            </div>
+
+            <div style={{ background: '#111827', border: '1px solid rgba(255,255,255,0.06)', borderRadius: '14px', padding: '20px', display: 'flex', alignItems: 'center', gap: '16px' }}>
+              <div style={{ width: '48px', height: '48px', borderRadius: '12px', background: 'rgba(139,92,246,0.14)', color: '#A78BFA', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <FontAwesomeIcon icon={faRobot} style={{ fontSize: '20px' }} />
+              </div>
+              <div>
+                <p style={{ margin: '0 0 4px 0', color: '#94A3B8', fontSize: '0.82rem', fontWeight: 600 }}>Búsquedas IA / Chats RAG</p>
+                <p className="font-mono" style={{ margin: 0, color: 'white', fontSize: '1.45rem', fontWeight: 800 }}>
+                  {stats.ia.consultas_busqueda_ia} / {stats.ia.mensajes_chat_rag}
+                </p>
+              </div>
+            </div>
+
+            <div style={{ background: '#111827', border: '1px solid rgba(255,255,255,0.06)', borderRadius: '14px', padding: '20px', display: 'flex', alignItems: 'center', gap: '16px' }}>
+              <div style={{ width: '48px', height: '48px', borderRadius: '12px', background: 'rgba(59,130,246,0.14)', color: '#60A5FA', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <FontAwesomeIcon icon={faBookOpen} style={{ fontSize: '20px' }} />
+              </div>
+              <div>
+                <p style={{ margin: '0 0 4px 0', color: '#94A3B8', fontSize: '0.82rem', fontWeight: 600 }}>Manuales IA Generados</p>
+                <p className="font-mono" style={{ margin: 0, color: 'white', fontSize: '1.45rem', fontWeight: 800 }}>
+                  {stats.ia.manuales_generados}
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

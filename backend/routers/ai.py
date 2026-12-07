@@ -48,6 +48,12 @@ class TrackRequest(BaseModel):
     tipo_accion: str
 
 
+class CompareAppsRequest(BaseModel):
+    app_id_1: int
+    app_id_2: int
+    necesidad: Optional[str] = None
+
+
 def _get_app_or_404(db: Session, app_id: int) -> models.Aplicacion:
     app = db.query(models.Aplicacion).filter(models.Aplicacion.id == app_id).first()
     if not app:
@@ -202,6 +208,51 @@ def chat_with_app(
     return {
         "respuesta": result["respuesta"],
         "fuentes": result["fuentes"],
+    }
+
+
+def _serialize_app_for_comparison(db: Session, app: models.Aplicacion) -> Dict[str, object]:
+    latest_audit = (
+        db.query(models.AuditoriaCalidad)
+        .filter(models.AuditoriaCalidad.aplicacion_id == app.id)
+        .order_by(models.AuditoriaCalidad.fecha_auditoria.desc(), models.AuditoriaCalidad.id.desc())
+        .first()
+    )
+    resenas = app.resenas or []
+    promedio = round(sum(r.estrellas for r in resenas) / len(resenas), 1) if resenas else 0.0
+    return {
+        "id": app.id,
+        "titulo": app.titulo,
+        "descripcion": (app.descripcion or "")[:300],
+        "tecnologia": app.tecnologia or "",
+        "precio_venta": float(app.precio_venta or 0),
+        "sello_calidad": bool(app.sello_calidad),
+        "puntaje_auditoria": latest_audit.puntaje_total if latest_audit else None,
+        "promedio_resenas": promedio,
+        "visitas": int(app.visitas or 0),
+    }
+
+
+@router.post("/compare")
+def compare_applications(
+    req: CompareAppsRequest,
+    db: Session = Depends(get_db),
+    _: models.Usuario = Depends(get_current_user),
+):
+    if req.app_id_1 == req.app_id_2:
+        raise HTTPException(status_code=400, detail="Debes seleccionar dos aplicaciones diferentes para comparar")
+
+    app1 = _get_app_or_404(db, req.app_id_1)
+    app2 = _get_app_or_404(db, req.app_id_2)
+
+    data1 = _serialize_app_for_comparison(db, app1)
+    data2 = _serialize_app_for_comparison(db, app2)
+    analisis = ai_service.compare_apps_with_ai(data1, data2, req.necesidad)
+
+    return {
+        "app_1": data1,
+        "app_2": data2,
+        "analisis": analisis,
     }
 
 
