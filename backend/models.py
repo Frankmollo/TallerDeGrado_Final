@@ -203,6 +203,7 @@ class Aplicacion(Base):
     precio_venta = Column(Numeric(10, 2), nullable=False)
     url_codigo = Column(String(500), nullable=True)
     url_manual = Column(String(500), nullable=True)
+    demo_url = Column(String(500), nullable=True)
     manual_markdown = Column(Text, nullable=True)
     imagenes_urls = Column(Text, nullable=True)
     sello_calidad = Column(Boolean, nullable=False, default=False, server_default=text("false"), index=True)
@@ -269,6 +270,18 @@ class Aplicacion(Base):
         back_populates="aplicacion",
         cascade="all, delete-orphan",
         order_by="AplicacionImagen.orden",
+    )
+    versiones = relationship(
+        "AplicacionVersion",
+        back_populates="aplicacion",
+        cascade="all, delete-orphan",
+        order_by="AplicacionVersion.fecha_creacion.desc()",
+    )
+    auditorias_calidad = relationship(
+        "AuditoriaCalidad",
+        back_populates="aplicacion",
+        cascade="all, delete-orphan",
+        order_by="AuditoriaCalidad.fecha_auditoria.desc()",
     )
 
     @property
@@ -632,7 +645,7 @@ class AuditoriaAdmin(Base):
         nullable=False,
         index=True,
     )
-    entidad = Column(String(50), nullable=False, index=True)
+    entidad = Column(String(50), nullable=False)
     entidad_id = Column(Integer, nullable=False)
     accion = Column(String(60), nullable=False, index=True)
     motivo = Column(Text, nullable=True)
@@ -645,3 +658,89 @@ class AuditoriaAdmin(Base):
     )
 
     admin = relationship("Usuario", back_populates="auditorias_admin")
+
+
+class AplicacionVersion(Base):
+    __tablename__ = "aplicacion_versiones"
+    __table_args__ = (
+        CheckConstraint("tamano_bytes >= 0", name="ck_aplicacion_versiones_tamano_non_negative"),
+        Index("ix_aplicacion_versiones_app_actual", "aplicacion_id", "es_actual"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    aplicacion_id = Column(
+        Integer,
+        ForeignKey("aplicaciones.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    numero_version = Column(
+        String(30),
+        nullable=False,
+        default="1.0.0",
+        server_default=text("'1.0.0'"),
+    )
+    url_codigo = Column(String(500), nullable=False)
+    notas_cambio = Column(Text, nullable=True)
+    checksum_sha256 = Column(String(64), nullable=False)
+    tamano_bytes = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    es_actual = Column(Boolean, nullable=False, default=True, server_default=text("true"))
+    fecha_creacion = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=func.now(),
+    )
+
+    aplicacion = relationship("Aplicacion", back_populates="versiones")
+
+
+class AuditoriaCalidad(Base):
+    __tablename__ = "auditorias_calidad"
+    __table_args__ = (
+        CheckConstraint(
+            "puntaje_total >= 0 AND puntaje_total <= 100",
+            name="ck_auditorias_calidad_puntaje_range",
+        ),
+        CheckConstraint(
+            "total_archivos >= 0",
+            name="ck_auditorias_calidad_archivos_non_negative",
+        ),
+        CheckConstraint(
+            "total_funciones >= 0",
+            name="ck_auditorias_calidad_funciones_non_negative",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True)
+    aplicacion_id = Column(
+        Integer,
+        ForeignKey("aplicaciones.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    version_id = Column(
+        Integer,
+        ForeignKey("aplicacion_versiones.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    puntaje_total = Column(Integer, nullable=False)
+    complejidad_promedio = Column(Numeric(6, 2), nullable=False, default=0, server_default=text("0.00"))
+    total_archivos = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    total_funciones = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    tiene_readme = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    tiene_tests = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    tiene_dependencias = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    hallazgos_seguridad_json = Column(Text, nullable=False, default="[]", server_default=text("'[]'"))
+    informe_llm = Column(Text, nullable=True)
+    aprobado_grado_a = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    fecha_auditoria = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=func.now(),
+        index=True,
+    )
+
+    aplicacion = relationship("Aplicacion", back_populates="auditorias_calidad")

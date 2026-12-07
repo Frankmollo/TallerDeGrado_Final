@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 from typing import List, Optional, Tuple
@@ -12,6 +13,7 @@ from database import get_db
 import models
 from routers.notificaciones import enviar_notificacion
 import schemas
+from services import ai_service, code_analyzer
 from services.security_service import (
     ensure_owner_or_admin,
     get_current_user,
@@ -26,7 +28,9 @@ UPLOADS_IMG = "uploads/images"
 UPLOADS_ZIP = "uploads/zips"
 LIMITE_BASIC = 5
 MAX_APP_IMAGES = 5
-ALLOWED_ARCHIVE_EXTENSIONS = (".zip", ".rar")
+ALLOWED_ARCHIVE_EXTENSIONS = (".zip",)
+ALLOWED_IMAGE_EXTENSIONS = ("jpg", "jpeg", "png", "webp", "gif")
+MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024
 ALLOWED_SELLER_STATES = {
     models.EstadoApp.ACTIVA.value,
     models.EstadoApp.INACTIVA.value,
@@ -82,20 +86,26 @@ def _can_download_app(
     )
 
 
-def _resolve_zip_path_or_404(url_codigo: Optional[str]) -> Tuple[str, str]:
+def _resolve_existing_zip_path(url_codigo: Optional[str]) -> Optional[Tuple[str, str]]:
     if not url_codigo:
-        raise HTTPException(status_code=404, detail="Archivo de código no disponible")
-
+        return None
     safe_name = os.path.basename(url_codigo)
     if not safe_name:
-        raise HTTPException(status_code=404, detail="Archivo de código no disponible")
-
+        return None
     uploads_root = os.path.abspath(UPLOADS_ZIP)
     full_path = os.path.abspath(os.path.join(uploads_root, safe_name))
     if os.path.commonpath([uploads_root, full_path]) != uploads_root or not os.path.isfile(full_path):
-        raise HTTPException(status_code=404, detail="Archivo de código no encontrado")
-
+        return None
     return full_path, safe_name
+
+
+def _resolve_zip_path_or_404(url_codigo: Optional[str]) -> Tuple[str, str]:
+    if not url_codigo:
+        raise HTTPException(status_code=404, detail="Archivo de código no disponible")
+    resolved = _resolve_existing_zip_path(url_codigo)
+    if not resolved:
+        raise HTTPException(status_code=404, detail="Archivo de código no encontrado")
+    return resolved
 
 
 def _validate_archive_extension(filename: Optional[str], error_detail: str) -> str:
@@ -113,6 +123,33 @@ def _save_upload_file(upload: UploadFile, directory: str, filename: str) -> str:
     return file_path
 
 
+def _save_and_validate_zip(upload: UploadFile, zip_filename: str) -> Tuple[str, str, int]:
+    saved_path = _save_upload_file(upload, UPLOADS_ZIP, zip_filename)
+    try:
+        code_analyzer.validate_zip_archive(saved_path)
+    except ValueError as exc:
+        _remove_stored_file(saved_path)
+        raise HTTPException(status_code=400, detail=str(exc))
+    checksum_sha256, tamano_bytes = code_analyzer.compute_file_sha256(saved_path)
+    return saved_path, checksum_sha256, tamano_bytes
+
+
+def _validate_image_extension(filename: str) -> str:
+    safe_name = os.path.basename(filename)
+    if "." not in safe_name:
+        raise HTTPException(
+            status_code=400,
+            detail="Las imágenes deben tener extensión válida (jpg, jpeg, png, webp, gif)",
+        )
+    img_ext = safe_name.rsplit(".", 1)[-1].lower()
+    if img_ext not in ALLOWED_IMAGE_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail="Formato de imagen no permitido. Usa jpg, jpeg, png, webp o gif",
+        )
+    return img_ext
+
+
 def _save_app_images(
     imagenes: Optional[List[UploadFile]],
     vendedor_id: int,
@@ -121,17 +158,81 @@ def _save_app_images(
     primary_image = None
     saved_web_paths: List[str] = []
 
-    for index, img in enumerate(valid_images[:MAX_APP_IMAGES]):
-        safe_name = os.path.basename(img.filename)
-        img_ext = safe_name.rsplit(".", 1)[-1].lower() if "." in safe_name else "jpg"
-        img_filename = f"{vendedor_id}_{uuid.uuid4().hex[:8]}_{index}.{img_ext}"
-        _save_upload_file(img, UPLOADS_IMG, img_filename)
-        web_path = f"/uploads/images/{img_filename}"
-        saved_web_paths.append(web_path)
-        if index == 0:
-            primary_image = web_path
+    try:
+        os.makedirs(UPLOADS_IMG, exist_ok=True)
+        for index, img in enumerate(valid_images[:MAX_APP_IMAGES]):
+            img_ext = _validate_image_extension(img.filename)
+            payload = img.file.read(MAX_IMAGE_SIZE_BYTES + 1)
+            if len(payload) > MAX_IMAGE_SIZE_BYTES:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Cada imagen debe pesar como máximo 5 MB",
+                )
+            img_filename = f"{vendedor_id}_{uuid.uuid4().hex[:8]}_{index}.{img_ext}"
+            file_path = os.path.join(UPLOADS_IMG, img_filename)
+            with open(file_path, "wb") as buffer:
+                buffer.write(payload)
+            web_path = f"/uploads/images/{img_filename}"
+            saved_web_paths.append(web_path)
+            if index == 0:
+                primary_image = web_path
+    except HTTPException:
+        for web_path in saved_web_paths:
+            _remove_stored_file(web_path)
+        raise
 
     return primary_image, saved_web_paths
+
+
+def _safe_index_app(app: models.Aplicacion) -> None:
+    try:
+        ai_service.index_app_for_search(
+            app.id,
+            app.titulo,
+            app.descripcion,
+            app.tecnologia,
+            app.manual_markdown or "",
+        )
+    except Exception:
+        pass
+
+
+def _serialize_version(version: models.AplicacionVersion) -> dict:
+    return {
+        "id": version.id,
+        "numero_version": version.numero_version,
+        "notas_cambio": version.notas_cambio,
+        "checksum_sha256": version.checksum_sha256,
+        "tamano_bytes": version.tamano_bytes,
+        "es_actual": version.es_actual,
+        "fecha_creacion": version.fecha_creacion,
+    }
+
+
+def _serialize_quality_audit(audit: Optional[models.AuditoriaCalidad]) -> Optional[dict]:
+    if not audit:
+        return None
+    try:
+        hallazgos = json.loads(audit.hallazgos_seguridad_json or "[]")
+        if not isinstance(hallazgos, list):
+            hallazgos = []
+    except (json.JSONDecodeError, TypeError):
+        hallazgos = []
+
+    return {
+        "id": audit.id,
+        "puntaje_total": audit.puntaje_total,
+        "complejidad_promedio": float(audit.complejidad_promedio),
+        "total_archivos": audit.total_archivos,
+        "total_funciones": audit.total_funciones,
+        "tiene_readme": audit.tiene_readme,
+        "tiene_tests": audit.tiene_tests,
+        "tiene_dependencias": audit.tiene_dependencias,
+        "hallazgos_seguridad": hallazgos,
+        "informe_llm": audit.informe_llm,
+        "aprobado_grado_a": audit.aprobado_grado_a,
+        "fecha_auditoria": audit.fecha_auditoria,
+    }
 
 
 def _remove_stored_file(url_path: Optional[str]) -> None:
@@ -197,6 +298,7 @@ def _serialize_portfolio_app(db: Session, app: models.Aplicacion) -> dict:
         "precio_sugerido": float(app.precio_sugerido),
         "url_codigo": app.url_codigo,
         "url_manual": app.url_manual,
+        "demo_url": app.demo_url,
         "imagenes_urls": app.imagenes_urls,
         "estado": app.estado,
         "visitas": app.visitas,
@@ -320,6 +422,48 @@ def get_portfolio(
     return [_serialize_portfolio_app(db, app) for app in apps]
 
 
+@router.get("/{app_id}/structure")
+def get_app_structure(
+    app_id: int,
+    db: Session = Depends(get_db),
+):
+    app = db.query(models.Aplicacion).filter(models.Aplicacion.id == app_id).first()
+    if not app:
+        raise HTTPException(status_code=404, detail="Aplicación no encontrada")
+
+    estructura = {
+        "total_archivos": 0,
+        "tamano_total_bytes": 0,
+        "extensiones": {},
+        "archivos": [],
+    }
+    resolved_zip = _resolve_existing_zip_path(app.url_codigo)
+    if resolved_zip:
+        try:
+            estructura = code_analyzer.extract_archive_structure(resolved_zip[0])
+        except ValueError:
+            pass
+
+    versiones = (
+        db.query(models.AplicacionVersion)
+        .filter(models.AplicacionVersion.aplicacion_id == app_id)
+        .order_by(models.AplicacionVersion.fecha_creacion.desc())
+        .all()
+    )
+    ultima_auditoria = (
+        db.query(models.AuditoriaCalidad)
+        .filter(models.AuditoriaCalidad.aplicacion_id == app_id)
+        .order_by(models.AuditoriaCalidad.fecha_auditoria.desc())
+        .first()
+    )
+
+    return {
+        "estructura": estructura,
+        "versiones": [_serialize_version(version) for version in versiones],
+        "ultima_auditoria": _serialize_quality_audit(ultima_auditoria),
+    }
+
+
 @router.get("/{app_id}/download")
 def download_app_code(
     app_id: int,
@@ -368,6 +512,9 @@ async def upload_new_app(
     precio_venta: float = Form(...),
     categoria_id: int = Form(...),
     vendedor_id: Optional[int] = Form(None),
+    demo_url: Optional[str] = Form(None),
+    numero_version: str = Form("1.0.0"),
+    notas_cambio: Optional[str] = Form(None),
     codigo_zip: UploadFile = File(...),
     imagenes: List[UploadFile] = File(default=[]),
     current_user: models.Usuario = Depends(require_seller),
@@ -377,13 +524,21 @@ async def upload_new_app(
     _validate_seller_app_limit(db, current_user)
     zip_ext = _validate_archive_extension(
         codigo_zip.filename,
-        "El archivo de código debe ser .zip o .rar",
+        "El archivo de código debe ser .zip",
     )
 
     zip_filename = f"{resolved_seller_id}_{uuid.uuid4().hex[:8]}.{zip_ext}"
-    _save_upload_file(codigo_zip, UPLOADS_ZIP, zip_filename)
-    primary_image, all_image_paths = _save_app_images(imagenes, resolved_seller_id)
+    saved_zip_path, checksum_sha256, tamano_bytes = _save_and_validate_zip(
+        codigo_zip,
+        zip_filename,
+    )
+    try:
+        primary_image, all_image_paths = _save_app_images(imagenes, resolved_seller_id)
+    except HTTPException:
+        _remove_stored_file(saved_zip_path)
+        raise
 
+    resolved_version = (numero_version or "").strip() or "1.0.0"
     new_app = models.Aplicacion(
         titulo=titulo,
         descripcion=descripcion,
@@ -392,6 +547,7 @@ async def upload_new_app(
         precio_venta=precio_venta,
         url_codigo=f"/uploads/zips/{zip_filename}",
         url_manual=primary_image,
+        demo_url=demo_url,
         imagenes_urls=",".join(all_image_paths),
         vendedor_id=resolved_seller_id,
         categoria_id=categoria_id,
@@ -408,8 +564,20 @@ async def upload_new_app(
                 es_principal=(idx == 0),
             )
         )
+    db.add(
+        models.AplicacionVersion(
+            aplicacion_id=new_app.id,
+            numero_version=resolved_version,
+            url_codigo=new_app.url_codigo,
+            notas_cambio=notas_cambio or "Versión inicial",
+            checksum_sha256=checksum_sha256,
+            tamano_bytes=tamano_bytes,
+            es_actual=True,
+        )
+    )
     db.commit()
     db.refresh(new_app)
+    _safe_index_app(new_app)
     return new_app
 
 
@@ -431,6 +599,8 @@ def update_app(
         db_app.precio_venta = app_update.precio_venta
     if app_update.tecnologia is not None:
         db_app.tecnologia = app_update.tecnologia
+    if app_update.demo_url is not None:
+        db_app.demo_url = app_update.demo_url
     if app_update.estado is not None:
         _validate_app_estado_change(db_app, app_update.estado, current_user)
         db_app.estado = app_update.estado
@@ -439,6 +609,7 @@ def update_app(
 
     db.commit()
     db.refresh(db_app)
+    _safe_index_app(db_app)
     return db_app
 
 
@@ -446,6 +617,8 @@ def update_app(
 async def update_app_zip(
     app_id: int,
     seller_id: Optional[int] = Form(None),
+    numero_version: Optional[str] = Form(None),
+    notas_cambio: Optional[str] = Form(None),
     codigo_zip: UploadFile = File(...),
     current_user: models.Usuario = Depends(require_seller),
     db: Session = Depends(get_db),
@@ -453,18 +626,47 @@ async def update_app_zip(
     db_app = _get_owned_app_or_404(db, app_id, current_user)
     zip_ext = _validate_archive_extension(
         codigo_zip.filename,
-        "El archivo debe ser .zip o .rar",
+        "El archivo debe ser .zip",
     )
 
     zip_filename = f"{db_app.vendedor_id}_{uuid.uuid4().hex[:8]}_v2.{zip_ext}"
-    _save_upload_file(codigo_zip, UPLOADS_ZIP, zip_filename)
-    _remove_stored_file(db_app.url_codigo)
+    _, checksum_sha256, tamano_bytes = _save_and_validate_zip(codigo_zip, zip_filename)
+    new_url_codigo = f"/uploads/zips/{zip_filename}"
 
-    db_app.url_codigo = f"/uploads/zips/{zip_filename}"
+    existing_count = (
+        db.query(models.AplicacionVersion)
+        .filter(models.AplicacionVersion.aplicacion_id == app_id)
+        .count()
+    )
+    db.query(models.AplicacionVersion).filter(
+        models.AplicacionVersion.aplicacion_id == app_id,
+        models.AplicacionVersion.es_actual == True,
+    ).update({"es_actual": False})
+
+    resolved_version = (
+        numero_version.strip()
+        if numero_version and numero_version.strip()
+        else f"1.{max(existing_count, 1)}.0"
+    )
+    db.add(
+        models.AplicacionVersion(
+            aplicacion_id=db_app.id,
+            numero_version=resolved_version,
+            url_codigo=new_url_codigo,
+            notas_cambio=notas_cambio or "Actualización de código fuente",
+            checksum_sha256=checksum_sha256,
+            tamano_bytes=tamano_bytes,
+            es_actual=True,
+        )
+    )
+
+    db_app.url_codigo = new_url_codigo
+    db_app.sello_calidad = False
     db_app.fecha_actualizacion = models.utc_now()
     db.commit()
     db.refresh(db_app)
 
+    _safe_index_app(db_app)
     await _notify_buyers_of_new_version(db, db_app)
     return db_app
 

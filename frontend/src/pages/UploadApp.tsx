@@ -52,6 +52,7 @@ const UploadApp: React.FC = () => {
   const [titulo, setTitulo] = useState('');
   const [descripcion, setDesc] = useState('');
   const [precio, setPrecio] = useState('');
+  const [demoUrl, setDemoUrl] = useState('');
   const [categoriaId, setCatId] = useState('');
   const [categorias, setCategorias] = useState<Categoria[]>([]);
   const [tecnologias, setTechs] = useState<string[]>([]);
@@ -199,6 +200,10 @@ const UploadApp: React.FC = () => {
     form.append('precio_venta', precio);
     form.append('categoria_id', categoriaId);
     form.append('vendedor_id', user.id.toString());
+    const trimmedDemoUrl = demoUrl.trim();
+    if (trimmedDemoUrl) {
+      form.append('demo_url', trimmedDemoUrl);
+    }
     form.append('codigo_zip', zipFile);
     imagenes.forEach(img => form.append('imagenes', img));
 
@@ -490,6 +495,17 @@ const UploadApp: React.FC = () => {
             </div>
           </div>
 
+          <div className="form-group">
+            <label className="form-label">URL de Demo en Vivo (Opcional)</label>
+            <input
+              type="url"
+              className="form-control"
+              value={demoUrl}
+              onChange={e => setDemoUrl(e.target.value)}
+              placeholder="https://mi-demo.vercel.app (opcional)"
+            />
+          </div>
+
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px', marginTop: '8px' }}>
             <label style={{
               border: `2px dashed ${zipFile ? 'var(--primary)' : 'var(--border-color)'}`,
@@ -503,13 +519,13 @@ const UploadApp: React.FC = () => {
             }}>
               <input
                 type="file"
-                accept=".zip,.rar"
+                accept=".zip"
                 onChange={e => setZipFile(e.target.files?.[0] || null)}
                 style={{ display: 'none' }}
               />
               <FontAwesomeIcon icon={faFileCode} style={{ fontSize: '32px', color: 'var(--primary)', marginBottom: '12px' }} />
               <div style={{ fontSize: '0.9rem', fontWeight: 600, marginBottom: '4px' }}>
-                {zipFile ? zipFile.name : 'Código fuente (.zip / .rar)'}
+                {zipFile ? zipFile.name : 'Código fuente · .zip (máx. 50 MB)'}
               </div>
               <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                 {zipFile ? `${(zipFile.size / 1024 / 1024).toFixed(2)} MB` : 'Haz clic para seleccionar'}

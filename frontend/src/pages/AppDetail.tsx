@@ -22,7 +22,13 @@ import {
   faShieldHalved,
   faExclamationTriangle,
   faFlag,
-  faStarHalfAlt
+  faStarHalfAlt,
+  faExternalLinkAlt,
+  faFolderOpen,
+  faFileCode,
+  faHistory,
+  faExclamationCircle,
+  faFingerprint
 } from '@fortawesome/free-solid-svg-icons';
 import { useAuth } from '../context/AuthContext';
 import { API_URL, apiFetch, resolveMediaUrl } from '../config/api';
@@ -44,6 +50,7 @@ interface AppDetailData {
   precio_venta: number;
   tecnologia: string | null;
   url_manual: string | null;
+  demo_url?: string | null;
   imagenes?: AppImageItem[];
   imagenes_urls: string | null;
   fecha_publicacion: string;
@@ -65,6 +72,58 @@ interface ReviewItem {
   comentario: string;
   fecha: string;
 }
+
+interface ArchiveFileItem {
+  ruta: string;
+  tamano_bytes: number;
+  extension: string;
+}
+
+interface ArchiveStructure {
+  total_archivos: number;
+  tamano_total_bytes: number;
+  extensiones: Record<string, number>;
+  archivos: ArchiveFileItem[];
+}
+
+interface AppVersionItem {
+  id: number;
+  numero_version: string;
+  notas_cambio: string | null;
+  checksum_sha256: string;
+  tamano_bytes: number;
+  es_actual: boolean;
+  fecha_creacion: string;
+}
+
+interface QualityAuditInfo {
+  id: number;
+  puntaje_total: number;
+  complejidad_promedio: number;
+  total_archivos: number;
+  total_funciones: number;
+  tiene_readme: boolean;
+  tiene_tests: boolean;
+  tiene_dependencias: boolean;
+  hallazgos_seguridad: string[];
+  informe_llm?: string | null;
+  aprobado_grado_a: boolean;
+  fecha_auditoria: string;
+}
+
+interface AppStructurePayload {
+  estructura: ArchiveStructure | null;
+  versiones: AppVersionItem[];
+  ultima_auditoria: QualityAuditInfo | null;
+}
+
+type ArchitectureTab = 'structure' | 'audit' | 'versions';
+
+const formatFileSize = (bytes: number): string => {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+};
 
 const parseGalleryImages = (
   imagenes: AppImageItem[] | undefined,
@@ -117,6 +176,8 @@ const AppDetail: React.FC = () => {
   const [showCanceledBanner, setShowCanceledBanner] = useState(searchParams.get('canceled') === 'true');
 
   const [reviews, setReviews] = useState<ReviewItem[]>([]);
+  const [structureData, setStructureData] = useState<AppStructurePayload | null>(null);
+  const [activeArchTab, setActiveArchTab] = useState<ArchitectureTab>('structure');
   const [loadingPurchase, setLoadingPurchase] = useState(false);
 
   const [activeImage, setActiveImage] = useState(0);
@@ -152,11 +213,16 @@ const AppDetail: React.FC = () => {
     setApp(null);
     setVendedor(null);
     setReviews([]);
+    setStructureData(null);
+    setActiveArchTab('structure');
 
     const fetchData = async () => {
       try {
         const url = user ? `${API_URL}/apps/${id}?usuario_id=${user.id}` : `${API_URL}/apps/${id}`;
-        const resApp = await apiFetch(url);
+        const [resApp, resStructure] = await Promise.all([
+          apiFetch(url),
+          apiFetch(`${API_URL}/apps/${id}/structure`)
+        ]);
         if (!resApp.ok) throw new Error('Aplicación no encontrada');
 
         const dataApp: AppDetailData = await resApp.json();
@@ -164,6 +230,13 @@ const AppDetail: React.FC = () => {
 
         setApp(dataApp);
         setImagesList(parseGalleryImages(dataApp.imagenes, dataApp.imagenes_urls, dataApp.url_manual));
+
+        if (resStructure.ok) {
+          const parsedStructure: AppStructurePayload = await resStructure.json();
+          if (!isCancelled) {
+            setStructureData(parsedStructure);
+          }
+        }
 
         const [resVend, resReviews] = await Promise.all([
           fetch(`${API_URL}/auth/profile/${dataApp.vendedor_id}`),
@@ -600,6 +673,298 @@ const AppDetail: React.FC = () => {
           )}
 
           <div className="glass-card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', marginBottom: '20px' }}>
+              <h3 style={{ margin: 0, fontSize: '1.4rem', color: '#fff', display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <FontAwesomeIcon icon={faFolderOpen} color="var(--primary)" /> Arquitectura, Calidad y Versiones
+              </h3>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                {([
+                  { key: 'structure', label: 'Estructura del ZIP', icon: faFileCode },
+                  { key: 'audit', label: 'Auditoría Grado A', icon: faShieldHalved },
+                  { key: 'versions', label: 'Historial de Versiones', icon: faHistory }
+                ] as const).map(tab => {
+                  const isActive = activeArchTab === tab.key;
+                  return (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => setActiveArchTab(tab.key)}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        padding: '8px 14px',
+                        borderRadius: '8px',
+                        fontSize: '0.85rem',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        transition: 'all 0.2s',
+                        background: isActive ? 'var(--primary)' : 'var(--surface-hover)',
+                        color: isActive ? '#ffffff' : 'var(--text-secondary)',
+                        border: `1px solid ${isActive ? 'var(--primary)' : 'var(--border-color)'}`
+                      }}
+                    >
+                      <FontAwesomeIcon icon={tab.icon} />
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {activeArchTab === 'structure' && (
+              <div>
+                {structureData && structureData.estructura && structureData.estructura.total_archivos > 0 ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center' }}>
+                      <span style={{ background: 'rgba(59,130,246,0.12)', color: '#60a5fa', border: '1px solid rgba(59,130,246,0.25)', borderRadius: '8px', padding: '6px 12px', fontSize: '0.85rem', fontWeight: 600 }}>
+                        {structureData.estructura.total_archivos} archivos
+                      </span>
+                      <span style={{ background: 'rgba(139,92,246,0.12)', color: '#c4b5fd', border: '1px solid rgba(139,92,246,0.25)', borderRadius: '8px', padding: '6px 12px', fontSize: '0.85rem', fontWeight: 600 }}>
+                        Tamaño total: {formatFileSize(structureData.estructura.tamano_total_bytes)}
+                      </span>
+                    </div>
+
+                    {Object.keys(structureData.estructura.extensiones).length > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                        {Object.entries(structureData.estructura.extensiones)
+                          .sort((a, b) => b[1] - a[1])
+                          .slice(0, 12)
+                          .map(([ext, count]) => (
+                            <span
+                              key={ext}
+                              style={{
+                                background: 'var(--surface-hover)',
+                                border: '1px solid var(--border-color)',
+                                borderRadius: '999px',
+                                padding: '4px 10px',
+                                fontSize: '0.78rem',
+                                color: 'var(--text-secondary)',
+                                fontFamily: 'monospace'
+                              }}
+                            >
+                              {ext}: {count}
+                            </span>
+                          ))}
+                      </div>
+                    )}
+
+                    <div
+                      style={{
+                        maxHeight: '280px',
+                        overflowY: 'auto',
+                        background: 'rgba(0,0,0,0.28)',
+                        border: '1px solid var(--border-color)',
+                        borderRadius: '10px',
+                        padding: '12px 14px'
+                      }}
+                    >
+                      {structureData.estructura.archivos.map(fileItem => (
+                        <div
+                          key={fileItem.ruta}
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: '12px',
+                            padding: '6px 4px',
+                            borderBottom: '1px solid rgba(255,255,255,0.05)',
+                            fontFamily: 'monospace',
+                            fontSize: '0.84rem'
+                          }}
+                        >
+                          <span style={{ color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            <FontAwesomeIcon icon={faFileCode} style={{ color: 'var(--primary)', marginRight: '8px', fontSize: '0.78rem' }} />
+                            {fileItem.ruta}
+                          </span>
+                          <span style={{ color: 'var(--text-secondary)', flexShrink: 0, fontSize: '0.78rem' }}>
+                            {formatFileSize(fileItem.tamano_bytes)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div style={{ textAlign: 'center', padding: '32px 16px', background: 'var(--surface-hover)', borderRadius: '12px', border: '1px dashed var(--border-color)', color: 'var(--text-secondary)' }}>
+                    No hay un archivo ZIP adjunto o no se pudo inspeccionar su estructura.
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeArchTab === 'audit' && (
+              <div>
+                {structureData && structureData.ultima_auditoria ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                        <span
+                          style={{
+                            padding: '6px 14px',
+                            borderRadius: '999px',
+                            fontWeight: 700,
+                            fontSize: '1rem',
+                            background: structureData.ultima_auditoria.aprobado_grado_a ? 'rgba(16,185,129,0.16)' : 'rgba(245,158,11,0.16)',
+                            color: structureData.ultima_auditoria.aprobado_grado_a ? 'var(--success)' : '#f59e0b',
+                            border: `1px solid ${structureData.ultima_auditoria.aprobado_grado_a ? 'rgba(16,185,129,0.35)' : 'rgba(245,158,11,0.35)'}`
+                          }}
+                        >
+                          <FontAwesomeIcon icon={faShieldHalved} style={{ marginRight: '8px' }} />
+                          {structureData.ultima_auditoria.puntaje_total} / 100
+                        </span>
+                        <span style={{ fontWeight: 600, fontSize: '0.92rem', color: structureData.ultima_auditoria.aprobado_grado_a ? 'var(--success)' : '#f59e0b' }}>
+                          {structureData.ultima_auditoria.aprobado_grado_a ? 'Sello Grado A Aprobado' : 'Sin Sello Grado A'}
+                        </span>
+                      </div>
+                      <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                        Auditado el {new Date(structureData.ultima_auditoria.fecha_auditoria).toLocaleDateString('es-BO')}
+                      </span>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '12px' }}>
+                      <div style={{ background: 'var(--surface-hover)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '12px' }}>
+                        <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '4px' }}>Complejidad Promedio</div>
+                        <div style={{ fontSize: '1.15rem', fontWeight: 700 }}>{structureData.ultima_auditoria.complejidad_promedio.toFixed(2)}</div>
+                      </div>
+                      <div style={{ background: 'var(--surface-hover)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '12px' }}>
+                        <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '4px' }}>Archivos Analizados</div>
+                        <div style={{ fontSize: '1.15rem', fontWeight: 700 }}>{structureData.ultima_auditoria.total_archivos}</div>
+                      </div>
+                      <div style={{ background: 'var(--surface-hover)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '12px' }}>
+                        <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '4px' }}>Funciones</div>
+                        <div style={{ fontSize: '1.15rem', fontWeight: 700 }}>{structureData.ultima_auditoria.total_funciones}</div>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                      {[
+                        { label: 'README', ok: structureData.ultima_auditoria.tiene_readme },
+                        { label: 'Tests', ok: structureData.ultima_auditoria.tiene_tests },
+                        { label: 'Dependencias', ok: structureData.ultima_auditoria.tiene_dependencias }
+                      ].map(item => (
+                        <span
+                          key={item.label}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '5px 12px',
+                            borderRadius: '999px',
+                            fontSize: '0.82rem',
+                            fontWeight: 600,
+                            background: item.ok ? 'rgba(16,185,129,0.14)' : 'rgba(239,68,68,0.12)',
+                            color: item.ok ? 'var(--success)' : '#f87171',
+                            border: `1px solid ${item.ok ? 'rgba(16,185,129,0.3)' : 'rgba(239,68,68,0.28)'}`
+                          }}
+                        >
+                          <FontAwesomeIcon icon={item.ok ? faCheckCircle : faExclamationCircle} />
+                          {item.label}
+                        </span>
+                      ))}
+                    </div>
+
+                    {structureData.ultima_auditoria.hallazgos_seguridad.length > 0 && (
+                      <div style={{ background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.3)', borderRadius: '10px', padding: '14px' }}>
+                        <div style={{ color: '#f87171', fontWeight: 700, fontSize: '0.88rem', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <FontAwesomeIcon icon={faExclamationTriangle} />
+                          Hallazgos de Seguridad ({structureData.ultima_auditoria.hallazgos_seguridad.length})
+                        </div>
+                        <ul style={{ margin: 0, paddingLeft: '18px', color: 'var(--text-primary)', fontSize: '0.86rem', lineHeight: 1.55 }}>
+                          {structureData.ultima_auditoria.hallazgos_seguridad.map((finding, idx) => (
+                            <li key={`${finding}-${idx}`}>{finding}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    {structureData.ultima_auditoria.informe_llm && (
+                      <div style={{ background: 'rgba(0,0,0,0.25)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '14px' }}>
+                        <div style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--primary)', marginBottom: '6px' }}>
+                          Informe Técnico de Auditoría
+                        </div>
+                        <p style={{ margin: 0, fontSize: '0.92rem', color: 'var(--text-secondary)', lineHeight: 1.6, whiteSpace: 'pre-line' }}>
+                          {structureData.ultima_auditoria.informe_llm}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div style={{ textAlign: 'center', padding: '32px 16px', background: 'var(--surface-hover)', borderRadius: '12px', border: '1px dashed var(--border-color)', color: 'var(--text-secondary)' }}>
+                    Esta aplicación aún no cuenta con una auditoría de calidad registrada.
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeArchTab === 'versions' && (
+              <div>
+                {structureData && structureData.versiones.length > 0 ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                    {structureData.versiones.map(version => (
+                      <div
+                        key={version.id}
+                        style={{
+                          padding: '16px',
+                          background: 'var(--surface-hover)',
+                          borderRadius: '10px',
+                          border: `1px solid ${version.es_actual ? 'rgba(59,130,246,0.4)' : 'var(--border-color)'}`,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '8px'
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                            <span style={{ fontWeight: 700, fontSize: '1rem', color: 'var(--text-primary)' }}>
+                              v{version.numero_version}
+                            </span>
+                            {version.es_actual && (
+                              <span
+                                style={{
+                                  padding: '3px 10px',
+                                  borderRadius: '999px',
+                                  fontSize: '0.75rem',
+                                  fontWeight: 700,
+                                  background: 'rgba(16,185,129,0.16)',
+                                  color: 'var(--success)',
+                                  border: '1px solid rgba(16,185,129,0.35)'
+                                }}
+                              >
+                                Actual
+                              </span>
+                            )}
+                          </div>
+                          <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                            {new Date(version.fecha_creacion).toLocaleDateString('es-BO')}
+                          </span>
+                        </div>
+
+                        {version.notas_cambio && (
+                          <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                            {version.notas_cambio}
+                          </p>
+                        )}
+
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px', fontSize: '0.8rem', color: 'var(--text-secondary)', fontFamily: 'monospace' }}>
+                          <span>Tamaño: {formatFileSize(version.tamano_bytes)}</span>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                            <FontAwesomeIcon icon={faFingerprint} style={{ color: 'var(--primary)' }} />
+                            SHA-256: {version.checksum_sha256.slice(0, 12)}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div style={{ textAlign: 'center', padding: '32px 16px', background: 'var(--surface-hover)', borderRadius: '12px', border: '1px dashed var(--border-color)', color: 'var(--text-secondary)' }}>
+                    No hay historial de versiones disponible para esta aplicación.
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="glass-card">
             <h3 style={{ marginBottom: '24px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '1.4rem' }}>
               <FontAwesomeIcon icon={faComment} color="var(--primary)" /> Reseñas de Compradores
             </h3>
@@ -637,9 +1002,35 @@ const AppDetail: React.FC = () => {
         <div style={{ position: 'sticky', top: '100px', display: 'flex', flexDirection: 'column', gap: '24px' }}>
           <div className="glass-card" style={{ padding: '32px 24px', border: '1px solid rgba(59,130,246,0.3)', boxShadow: '0 10px 40px rgba(0,0,0,0.2)' }}>
             <h3 style={{ fontSize: '1.1rem', color: 'var(--text-secondary)', marginBottom: '8px', fontWeight: 500 }}>Licencia Completa</h3>
-            <div style={{ fontSize: '3.5rem', fontWeight: 800, fontFamily: 'var(--font-heading)', color: 'var(--text-primary)', marginBottom: '32px', lineHeight: 1, letterSpacing: '-1px' }}>
+            <div style={{ fontSize: '3.5rem', fontWeight: 800, fontFamily: 'var(--font-heading)', color: 'var(--text-primary)', marginBottom: '24px', lineHeight: 1, letterSpacing: '-1px' }}>
               Bs. {app.precio_venta.toFixed(2)}
             </div>
+
+            {app.demo_url && (
+              <a
+                href={app.demo_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-outline"
+                style={{
+                  width: '100%',
+                  padding: '12px 16px',
+                  fontSize: '0.98rem',
+                  fontWeight: 600,
+                  marginBottom: '16px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '10px',
+                  textDecoration: 'none',
+                  borderColor: 'rgba(139,92,246,0.45)',
+                  color: '#c4b5fd'
+                }}
+              >
+                <FontAwesomeIcon icon={faExternalLinkAlt} />
+                Ver Demo en Vivo
+              </a>
+            )}
 
             {!user || user.rol === 'COMPRADOR' ? (
               <>

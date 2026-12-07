@@ -7,6 +7,8 @@ from sqlalchemy import text
 from database import engine
 
 TABLES_TO_TRUNCATE = (
+    "auditorias_calidad",
+    "aplicacion_versiones",
     "auditoria_admin",
     "aplicacion_imagenes",
     "sesiones_refresh",

@@ -17,7 +17,9 @@ import {
   faCrown,
   faRobot,
   faFileAlt,
-  faCloudUploadAlt
+  faCloudUploadAlt,
+  faShieldHalved,
+  faExclamationTriangle
 } from '@fortawesome/free-solid-svg-icons';
 import { useAuth } from '../context/AuthContext';
 import { API_URL, apiFetch } from '../config/api';
@@ -52,6 +54,25 @@ interface StatusStyle {
   color: string;
   bg: string;
   label: string;
+}
+
+interface QualityAuditResult {
+  puntaje_total: number;
+  complejidad_promedio: number;
+  total_archivos: number;
+  total_funciones: number;
+  tiene_readme: boolean;
+  tiene_tests: boolean;
+  tiene_dependencias: boolean;
+  hallazgos_seguridad: string[];
+  informe_llm?: string | null;
+  aprobado_grado_a: boolean;
+}
+
+interface AnalyzeQualityResponse {
+  sello_calidad: boolean;
+  auditoria?: QualityAuditResult | null;
+  detail?: string;
 }
 
 const APP_STATUS_STYLES: Record<string, StatusStyle> = {
@@ -107,6 +128,7 @@ const Portfolio: React.FC = () => {
 
   const [aiModalApp, setAiModalApp] = useState<PortfolioApp | null>(null);
   const [analyzingQuality, setAnalyzingQuality] = useState(false);
+  const [lastAudit, setLastAudit] = useState<QualityAuditResult | null>(null);
   const [generatingManual, setGeneratingManual] = useState(false);
   const [savingManual, setSavingManual] = useState(false);
   const [manualText, setManualText] = useState('');
@@ -114,6 +136,8 @@ const Portfolio: React.FC = () => {
 
   const [updateApp, setUpdateApp] = useState<PortfolioApp | null>(null);
   const [updateFile, setUpdateFile] = useState<File | null>(null);
+  const [versionNumber, setVersionNumber] = useState('');
+  const [releaseNotes, setReleaseNotes] = useState('');
   const [updating, setUpdating] = useState(false);
 
   const showToast = useCallback((msg: string, isError = false) => {
@@ -253,10 +277,16 @@ const Portfolio: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ usuario_id: user.id })
       });
-      const data = await res.json();
+      const data: AnalyzeQualityResponse = await res.json();
       if (res.ok) {
+        if (data.auditoria) {
+          setLastAudit(data.auditoria);
+        }
         showToast(data.sello_calidad ? '¡Felicidades! Obtuviste el Sello Grado A' : 'Auditoría completada. No se obtuvo el sello.');
         setAiModalApp({ ...aiModalApp, sello_calidad: data.sello_calidad });
+        setApps(prev =>
+          prev.map(item => (item.id === aiModalApp.id ? { ...item, sello_calidad: data.sello_calidad } : item))
+        );
         fetchPortfolio();
       } else {
         showToast(data.detail || 'Error al auditar', true);
@@ -316,22 +346,44 @@ const Portfolio: React.FC = () => {
     }
   };
 
+  const closeUpdateModal = () => {
+    setUpdateApp(null);
+    setUpdateFile(null);
+    setVersionNumber('');
+    setReleaseNotes('');
+  };
+
   const handleUpdateZip = async () => {
     if (!updateApp || !updateFile) return;
     setUpdating(true);
+    const targetAppId = updateApp.id;
     try {
       const formData = new FormData();
       formData.append('seller_id', user.id.toString());
       formData.append('codigo_zip', updateFile);
+      const trimmedVersion = versionNumber.trim();
+      const trimmedNotes = releaseNotes.trim();
+      if (trimmedVersion) {
+        formData.append('numero_version', trimmedVersion);
+      }
+      if (trimmedNotes) {
+        formData.append('notas_cambio', trimmedNotes);
+      }
 
-      const res = await apiFetch(`${API_URL}/apps/${updateApp.id}/update-zip`, {
+      const res = await apiFetch(`${API_URL}/apps/${targetAppId}/update-zip`, {
         method: 'POST',
         body: formData
       });
       if (res.ok) {
-        setUpdateApp(null);
-        setUpdateFile(null);
-        showToast('¡Nueva versión subida! Se ha notificado a los compradores.');
+        setApps(prev =>
+          prev.map(item => (item.id === targetAppId ? { ...item, sello_calidad: false } : item))
+        );
+        if (aiModalApp && aiModalApp.id === targetAppId) {
+          setAiModalApp(prev => (prev ? { ...prev, sello_calidad: false } : null));
+          setLastAudit(null);
+        }
+        closeUpdateModal();
+        showToast('¡Nueva versión subida! Se ha notificado a los compradores y el sello requiere re-auditoría.');
         fetchPortfolio();
       } else {
         const data = await res.json();
@@ -507,7 +559,12 @@ const Portfolio: React.FC = () => {
                         <FontAwesomeIcon icon={faEdit} />
                       </button>
                       <button
-                        onClick={() => { setAiModalApp(app); setManualText(app.manual_markdown || ''); }}
+                        onClick={() => {
+                          setAiModalApp(app);
+                          setManualText(app.manual_markdown || '');
+                          setLastAudit(null);
+                          setShowPreview(false);
+                        }}
                         className="btn btn-outline btn-sm"
                         title="Gestión de IA"
                         style={{ padding: '6px 10px', color: '#8b5cf6', borderColor: 'rgba(139,92,246,0.3)' }}
@@ -523,7 +580,12 @@ const Portfolio: React.FC = () => {
                         <FontAwesomeIcon icon={app.estado === 'ACTIVA' ? faToggleOn : faToggleOff} />
                       </button>
                       <button
-                        onClick={() => setUpdateApp(app)}
+                        onClick={() => {
+                          setUpdateApp(app);
+                          setUpdateFile(null);
+                          setVersionNumber('');
+                          setReleaseNotes('');
+                        }}
                         className="btn btn-outline btn-sm"
                         title="Subir Nueva Versión"
                         style={{ padding: '6px 10px', color: '#3b82f6', borderColor: 'rgba(59,130,246,0.3)' }}
@@ -665,7 +727,7 @@ const Portfolio: React.FC = () => {
                 Subir Nueva Versión
               </h3>
               <button
-                onClick={() => { setUpdateApp(null); setUpdateFile(null); }}
+                onClick={closeUpdateModal}
                 style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', fontSize: '1.2rem' }}
               >
                 <FontAwesomeIcon icon={faTimes} />
@@ -673,21 +735,43 @@ const Portfolio: React.FC = () => {
             </div>
 
             <p style={{ color: 'var(--text-secondary)', marginBottom: '20px', fontSize: '0.95rem' }}>
-              Selecciona el nuevo archivo <strong>.zip o .rar</strong> para la aplicación "<strong>{updateApp.titulo}</strong>". Al guardarlo, notificaremos automáticamente por la campanita y Push a todos los compradores.
+              Selecciona el nuevo archivo <strong>.zip</strong> para la aplicación "<strong>{updateApp.titulo}</strong>". Al guardarlo, notificaremos automáticamente a los compradores y el Sello Grado A requerirá una nueva auditoría.
             </p>
 
             <div className="form-group">
-              <label className="form-label">Archivo de Código (.zip / .rar)</label>
+              <label className="form-label">Archivo de Código (.zip, máx. 50 MB)</label>
               <input
                 type="file"
                 className="form-control"
-                accept=".zip,.rar"
+                accept=".zip"
                 onChange={e => setUpdateFile(e.target.files?.[0] || null)}
               />
             </div>
 
+            <div className="form-group">
+              <label className="form-label">Número de versión (Opcional)</label>
+              <input
+                type="text"
+                className="form-control"
+                value={versionNumber}
+                onChange={e => setVersionNumber(e.target.value)}
+                placeholder="Ej: 1.1.0"
+              />
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">Notas de cambio (Opcional)</label>
+              <textarea
+                className="form-control"
+                rows={3}
+                value={releaseNotes}
+                onChange={e => setReleaseNotes(e.target.value)}
+                placeholder="Resumen de mejoras o correcciones..."
+              />
+            </div>
+
             <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end', marginTop: '28px' }}>
-              <button onClick={() => { setUpdateApp(null); setUpdateFile(null); }} className="btn btn-outline">Cancelar</button>
+              <button onClick={closeUpdateModal} className="btn btn-outline">Cancelar</button>
               <button onClick={handleUpdateZip} className="btn btn-primary" disabled={updating || !updateFile}>
                 {updating ? <><FontAwesomeIcon icon={faSpinner} spin /> Subiendo...</> : <><FontAwesomeIcon icon={faCloudUploadAlt} /> Guardar Versión</>}
               </button>
@@ -714,17 +798,23 @@ const Portfolio: React.FC = () => {
                 <FontAwesomeIcon icon={faRobot} color="#8b5cf6" />
                 Gestión de IA para: {aiModalApp.titulo}
               </h3>
-              <button onClick={() => setAiModalApp(null)} style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', fontSize: '1.2rem' }}>
+              <button
+                onClick={() => {
+                  setAiModalApp(null);
+                  setLastAudit(null);
+                }}
+                style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', fontSize: '1.2rem' }}
+              >
                 <FontAwesomeIcon icon={faTimes} />
               </button>
             </div>
 
             <div style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '24px', marginBottom: '20px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
+                <div style={{ flex: 1, minWidth: '240px' }}>
                   <h4 style={{ margin: '0 0 8px 0', fontSize: '1.2rem' }}>Auditoría de Código (Sello Grado A)</h4>
                   <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
-                    La IA evaluará la arquitectura de tu código fuente. Si está bien estructurado, obtendrás el sello de calidad.
+                    La IA evaluará la arquitectura y métricas estáticas de tu código fuente. Si cumple los estándares, obtendrás el sello de calidad.
                   </p>
                 </div>
                 <div style={{ textAlign: 'right', minWidth: '180px' }}>
@@ -740,6 +830,109 @@ const Portfolio: React.FC = () => {
                   </button>
                 </div>
               </div>
+
+              {lastAudit && (
+                <div
+                  className="animate-fade-in"
+                  style={{
+                    marginTop: '20px',
+                    paddingTop: '20px',
+                    borderTop: '1px solid var(--border-color)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '16px'
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                      <span
+                        style={{
+                          padding: '6px 14px',
+                          borderRadius: '999px',
+                          fontWeight: 700,
+                          fontSize: '0.95rem',
+                          background: lastAudit.aprobado_grado_a ? 'rgba(16,185,129,0.16)' : 'rgba(245,158,11,0.16)',
+                          color: lastAudit.aprobado_grado_a ? 'var(--success)' : '#f59e0b',
+                          border: `1px solid ${lastAudit.aprobado_grado_a ? 'rgba(16,185,129,0.35)' : 'rgba(245,158,11,0.35)'}`
+                        }}
+                      >
+                        <FontAwesomeIcon icon={faShieldHalved} style={{ marginRight: '8px' }} />
+                        {lastAudit.puntaje_total} / 100
+                      </span>
+                      <span style={{ fontSize: '0.9rem', fontWeight: 600, color: lastAudit.aprobado_grado_a ? 'var(--success)' : '#f59e0b' }}>
+                        {lastAudit.aprobado_grado_a ? 'Aprobado Grado A' : 'Requiere mejoras para Grado A'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '12px' }}>
+                    <div style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '12px' }}>
+                      <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '4px' }}>Complejidad Promedio</div>
+                      <div style={{ fontSize: '1.15rem', fontWeight: 700 }}>{lastAudit.complejidad_promedio.toFixed(2)}</div>
+                    </div>
+                    <div style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '12px' }}>
+                      <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '4px' }}>Archivos de Código</div>
+                      <div style={{ fontSize: '1.15rem', fontWeight: 700 }}>{lastAudit.total_archivos}</div>
+                    </div>
+                    <div style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '12px' }}>
+                      <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '4px' }}>Funciones Detectadas</div>
+                      <div style={{ fontSize: '1.15rem', fontWeight: 700 }}>{lastAudit.total_funciones}</div>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                    {[
+                      { label: 'README', ok: lastAudit.tiene_readme },
+                      { label: 'Tests', ok: lastAudit.tiene_tests },
+                      { label: 'Dependencias', ok: lastAudit.tiene_dependencias }
+                    ].map(check => (
+                      <span
+                        key={check.label}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          padding: '5px 12px',
+                          borderRadius: '999px',
+                          fontSize: '0.82rem',
+                          fontWeight: 600,
+                          background: check.ok ? 'rgba(16,185,129,0.14)' : 'rgba(239,68,68,0.12)',
+                          color: check.ok ? 'var(--success)' : '#f87171',
+                          border: `1px solid ${check.ok ? 'rgba(16,185,129,0.3)' : 'rgba(239,68,68,0.28)'}`
+                        }}
+                      >
+                        <FontAwesomeIcon icon={check.ok ? faCheckCircle : faExclamationCircle} />
+                        {check.label}
+                      </span>
+                    ))}
+                  </div>
+
+                  {lastAudit.hallazgos_seguridad.length > 0 && (
+                    <div style={{ background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.3)', borderRadius: '10px', padding: '14px' }}>
+                      <div style={{ color: '#f87171', fontWeight: 700, fontSize: '0.88rem', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <FontAwesomeIcon icon={faExclamationTriangle} />
+                        Hallazgos de seguridad ({lastAudit.hallazgos_seguridad.length})
+                      </div>
+                      <ul style={{ margin: 0, paddingLeft: '18px', color: 'var(--text-primary)', fontSize: '0.86rem', lineHeight: 1.55 }}>
+                        {lastAudit.hallazgos_seguridad.map((finding, idx) => (
+                          <li key={`${finding}-${idx}`}>{finding}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {lastAudit.informe_llm && (
+                    <div style={{ background: 'rgba(0,0,0,0.25)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '14px' }}>
+                      <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--primary)', marginBottom: '6px' }}>
+                        Resumen Técnico
+                      </div>
+                      <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-secondary)', lineHeight: 1.6, whiteSpace: 'pre-line' }}>
+                        {lastAudit.informe_llm}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             <div style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '24px' }}>

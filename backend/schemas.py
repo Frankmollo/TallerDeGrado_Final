@@ -99,6 +99,7 @@ class AplicacionBase(BaseModel):
     precio_venta: float
     url_codigo: Optional[str] = None
     url_manual: Optional[str] = None
+    demo_url: Optional[str] = None
     manual_markdown: Optional[str] = None
     imagenes_urls: Optional[str] = None
 
@@ -113,6 +114,7 @@ class AplicacionUpdate(BaseModel):
     precio_venta: Optional[float] = Field(default=None, ge=0)
     estado: Optional[str] = None
     tecnologia: Optional[str] = None
+    demo_url: Optional[str] = None
     manual_markdown: Optional[str] = None
 
 
@@ -139,6 +141,33 @@ class AuditoriaAdminResponse(BaseModel):
     accion: str
     motivo: Optional[str] = None
     fecha: datetime
+
+
+class AplicacionVersionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    numero_version: str
+    notas_cambio: Optional[str] = None
+    checksum_sha256: str
+    tamano_bytes: int
+    es_actual: bool
+    fecha_creacion: datetime
+
+
+class AuditoriaCalidadResponse(BaseModel):
+    id: int
+    puntaje_total: int
+    complejidad_promedio: float
+    total_archivos: int
+    total_funciones: int
+    tiene_readme: bool
+    tiene_tests: bool
+    tiene_dependencias: bool
+    hallazgos_seguridad: list[str] = Field(default_factory=list)
+    informe_llm: Optional[str] = None
+    aprobado_grado_a: bool
+    fecha_auditoria: datetime
 
 
 class AplicacionResponse(AplicacionBase):

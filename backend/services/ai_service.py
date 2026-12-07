@@ -1,12 +1,15 @@
 import json
 import os
 import re
+import time
+from typing import Any, Dict, List, Optional, Tuple
 import zipfile
-from typing import Any, Dict, List, Optional
 
 import chromadb
 from dotenv import load_dotenv
 from groq import Groq
+
+from services import code_analyzer
 
 load_dotenv()
 
@@ -21,6 +24,9 @@ collection = chroma_client.get_or_create_collection(name="apps_collection")
 VALID_CODE_EXTENSIONS = (".py", ".js", ".ts", ".html", ".css", ".md", ".json", ".java", ".php")
 IGNORED_ARCHIVE_SEGMENTS = {"node_modules", "venv", ".venv", "__pycache__"}
 MAX_CHARS_PER_ARCHIVE_FILE = 3000
+RECOMMENDATION_CACHE_TTL_SECONDS = 300
+MAX_RECOMMENDATION_CACHE_ENTRIES = 256
+_RECOMMENDATION_CACHE: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
 
 
 def _is_relevant_archive_entry(entry_path: str) -> bool:
@@ -79,11 +85,66 @@ def _parse_json_array_response(raw_text: str) -> List[Dict[str, Any]]:
     return parsed if isinstance(parsed, list) else []
 
 
-def _is_quality_approved(verdict_text: str) -> bool:
-    normalized = verdict_text.strip().upper()
-    if re.search(r"\bNO\s+APROBADO\b", normalized) or re.search(r"\bRECHAZADO\b", normalized):
-        return False
-    return bool(re.search(r"\bAPROBADO\b", normalized))
+def _build_deterministic_audit_summary(titulo: str, metrics: Dict[str, Any]) -> str:
+    puntaje = metrics.get("puntaje_total", 0)
+    complejidad = metrics.get("complejidad_promedio", 0)
+    total_archivos = metrics.get("total_archivos", 0)
+    total_funciones = metrics.get("total_funciones", 0)
+    tiene_readme = bool(metrics.get("tiene_readme", False))
+    tiene_tests = bool(metrics.get("tiene_tests", False))
+    tiene_dependencias = bool(metrics.get("tiene_dependencias", False))
+    hallazgos = metrics.get("hallazgos_seguridad") or []
+    aprobado = bool(metrics.get("aprobado_grado_a", False))
+
+    estado = "APROBADO (Sello Grado A)" if aprobado else "NO APROBADO para Sello Grado A"
+    readme_txt = "presente" if tiene_readme else "ausente"
+    tests_txt = "presentes" if tiene_tests else "ausentes"
+    deps_txt = "declaradas" if tiene_dependencias else "no detectadas"
+    seguridad_txt = (
+        f"Se detectaron {len(hallazgos)} hallazgo(s) de seguridad que requieren revisión."
+        if hallazgos
+        else "Sin hallazgos críticos ni advertencias de seguridad estática."
+    )
+
+    return "\n".join([
+        f"- Evaluación general de '{titulo}': {puntaje}/100 puntos — {estado}.",
+        f"- Estructura y mantenibilidad: {total_archivos} archivos de código, {total_funciones} funciones analizadas y complejidad ciclomática promedio de {complejidad}.",
+        f"- Buenas prácticas de ingeniería: README {readme_txt}, pruebas automatizadas {tests_txt} y dependencias {deps_txt}.",
+        f"- Seguridad estática: {seguridad_txt}",
+    ])
+
+
+def summarize_quality_audit(titulo: str, metrics: Dict[str, Any]) -> str:
+    fallback = _build_deterministic_audit_summary(titulo, metrics)
+    if not client:
+        return fallback
+
+    safe_metrics = {
+        "puntaje_total": metrics.get("puntaje_total", 0),
+        "complejidad_promedio": metrics.get("complejidad_promedio", 0),
+        "total_archivos": metrics.get("total_archivos", 0),
+        "total_funciones": metrics.get("total_funciones", 0),
+        "tiene_readme": bool(metrics.get("tiene_readme", False)),
+        "tiene_tests": bool(metrics.get("tiene_tests", False)),
+        "tiene_dependencias": bool(metrics.get("tiene_dependencias", False)),
+        "hallazgos_seguridad": list(metrics.get("hallazgos_seguridad") or []),
+        "aprobado_grado_a": bool(metrics.get("aprobado_grado_a", False)),
+    }
+    prompt = "\n".join([
+        "Eres un auditor técnico de calidad de software.",
+        f'Redacta un resumen técnico conciso en español (3 a 5 viñetas) para la auditoría objetiva de la aplicación "{titulo}".',
+        "Utiliza exclusivamente las siguientes métricas estructuradas en JSON:",
+        json.dumps(safe_metrics, ensure_ascii=False),
+        "",
+        "Incluye el puntaje, evaluación de estructura/complejidad, documentación/pruebas/dependencias, seguridad y una recomendación accionable.",
+        "No agregues saludos ni despedidas, entrega únicamente las viñetas.",
+    ])
+
+    try:
+        summary = _request_chat_completion(prompt).strip()
+        return summary or fallback
+    except Exception:
+        return fallback
 
 
 def _serialize_apps_summary(apps_data: List[Dict[str, Any]], description_limit: int) -> str:
@@ -153,24 +214,10 @@ def suggest_price(
 
 
 def analyze_code_for_quality(zip_path: str, titulo: str) -> bool:
-    if not client:
-        return True
-
-    context = _extract_code_context(zip_path)
-    prompt = "\n".join([
-        f'Evalúa si la siguiente aplicación ("{titulo}") tiene una estructura de código aceptable para recibir un "Sello Grado A" (aprobado).',
-        "Solo revisa si el código se ve coherente y bien estructurado.",
-        "",
-        "Código extraído (parcial):",
-        context,
-        "",
-        'Responde ÚNICAMENTE con "APROBADO" o "RECHAZADO".',
-    ])
-
     try:
-        verdict = _request_chat_completion(prompt)
-        return _is_quality_approved(verdict)
-    except Exception:
+        metrics = code_analyzer.analyze_zip_quality(zip_path)
+        return bool(metrics["aprobado_grado_a"])
+    except ValueError:
         return False
 
 
@@ -215,19 +262,73 @@ def index_app_for_search(
     collection.upsert(
         documents=[document_text],
         metadatas=[{"app_id": app_id, "titulo": titulo}],
-        ids=[str(app_id)],
+        ids=[f"app_{app_id}"],
     )
 
 
-def semantic_search(query: str, n_results: int = 3) -> List[int]:
+def _parse_vector_app_id(raw_id: Any) -> Optional[int]:
+    if not isinstance(raw_id, str):
+        return None
+    cleaned = raw_id[4:] if raw_id.startswith("app_") else raw_id
     try:
-        results = collection.query(query_texts=[query], n_results=n_results)
-        metadatas = results.get("metadatas") or []
-        if metadatas and metadatas[0]:
-            return [meta["app_id"] for meta in metadatas[0]]
+        return int(cleaned)
+    except ValueError:
+        return None
+
+
+def query_vector_candidates(query: str, n_results: int = 12) -> List[int]:
+    if not query or n_results <= 0:
         return []
+    try:
+        total_docs = collection.count()
+        if total_docs <= 0:
+            return []
+        effective_n = min(n_results, total_docs)
+        results = collection.query(query_texts=[query], n_results=effective_n)
+        raw_ids_groups = results.get("ids") or []
+        if not raw_ids_groups or not raw_ids_groups[0]:
+            return []
+        candidate_ids: List[int] = []
+        seen = set()
+        for raw_id in raw_ids_groups[0]:
+            app_id = _parse_vector_app_id(raw_id)
+            if app_id is not None and app_id not in seen:
+                candidate_ids.append(app_id)
+                seen.add(app_id)
+        return candidate_ids
     except Exception:
         return []
+
+
+def semantic_search(query: str, n_results: int = 3) -> List[int]:
+    return query_vector_candidates(query, n_results=n_results)
+
+
+def _select_search_shortlist(
+    query: str,
+    apps_data: List[Dict[str, Any]],
+    limit: int,
+) -> List[Dict[str, Any]]:
+    target_cap = max(limit, 15)
+    candidate_ids = query_vector_candidates(query, n_results=max(limit * 3, 12))
+    apps_by_id = {app["id"]: app for app in apps_data}
+
+    shortlist: List[Dict[str, Any]] = []
+    seen_ids = set()
+    for app_id in candidate_ids:
+        if app_id in apps_by_id and app_id not in seen_ids:
+            shortlist.append(apps_by_id[app_id])
+            seen_ids.add(app_id)
+
+    if len(shortlist) < limit:
+        for app in apps_data:
+            if app["id"] not in seen_ids:
+                shortlist.append(app)
+                seen_ids.add(app["id"])
+            if len(shortlist) >= target_cap:
+                break
+
+    return shortlist[:target_cap]
 
 
 def advanced_ai_search(
@@ -238,7 +339,8 @@ def advanced_ai_search(
     if not client or not apps_data:
         return []
 
-    apps_context = _serialize_apps_summary(apps_data, description_limit=200)
+    shortlist = _select_search_shortlist(query, apps_data, limit)
+    apps_context = _serialize_apps_summary(shortlist, description_limit=200)
     prompt = "\n".join([
         "Eres una IA experta en recomendación de software de un marketplace.",
         f'El usuario está buscando: "{query}"',
@@ -271,7 +373,7 @@ def chat_rag_app(app_id: int, user_query: str, zip_path: Optional[str] = None) -
         return "Chat IA (Simulado): No tengo respuesta en este momento."
 
     try:
-        result = collection.get(ids=[str(app_id)])
+        result = collection.get(ids=[f"app_{app_id}", str(app_id)])
         documents = result.get("documents") or []
         context = documents[0] if documents else ""
 
@@ -312,17 +414,54 @@ def chat_rag_app(app_id: int, user_query: str, zip_path: Optional[str] = None) -
         return f"Error en el chat: {exc}"
 
 
+def _get_cached_recommendations(cache_key: str) -> Optional[List[Dict[str, Any]]]:
+    cached = _RECOMMENDATION_CACHE.get(cache_key)
+    if not cached:
+        return None
+    cached_at, items = cached
+    if (time.monotonic() - cached_at) >= RECOMMENDATION_CACHE_TTL_SECONDS:
+        _RECOMMENDATION_CACHE.pop(cache_key, None)
+        return None
+    return [dict(item) for item in items]
+
+
+def _store_cached_recommendations(cache_key: str, items: List[Dict[str, Any]]) -> None:
+    now = time.monotonic()
+    if len(_RECOMMENDATION_CACHE) >= MAX_RECOMMENDATION_CACHE_ENTRIES:
+        expired_keys = [
+            key
+            for key, (ts, _) in _RECOMMENDATION_CACHE.items()
+            if (now - ts) >= RECOMMENDATION_CACHE_TTL_SECONDS
+        ]
+        for key in expired_keys:
+            _RECOMMENDATION_CACHE.pop(key, None)
+        if len(_RECOMMENDATION_CACHE) >= MAX_RECOMMENDATION_CACHE_ENTRIES:
+            _RECOMMENDATION_CACHE.clear()
+    _RECOMMENDATION_CACHE[cache_key] = (now, [dict(item) for item in items])
+
+
 def generate_recommendations(
     perfil_intereses: Dict[str, int],
     apps_data: List[Dict[str, Any]],
     excluir_ids: Optional[List[int]] = None,
+    cache_key: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
+    if cache_key:
+        cached = _get_cached_recommendations(cache_key)
+        if cached is not None:
+            return cached
+
     if not client or not apps_data:
-        return [{"id": app["id"], "razon": "Recomendado para ti"} for app in apps_data[:4]]
+        fallback = [{"id": app["id"], "razon": "Recomendado para ti"} for app in apps_data[:4]]
+        if cache_key:
+            _store_cached_recommendations(cache_key, fallback)
+        return fallback
 
     excluded_set = set(excluir_ids or [])
     apps_nuevas = [app for app in apps_data if app["id"] not in excluded_set]
     if not apps_nuevas:
+        if cache_key:
+            _store_cached_recommendations(cache_key, [])
         return []
 
     perfil_sorted = sorted(perfil_intereses.items(), key=lambda item: item[1], reverse=True)
@@ -351,7 +490,10 @@ def generate_recommendations(
 
     try:
         raw_response = _request_chat_completion(prompt)
-        return _parse_json_array_response(raw_response)
+        parsed = _parse_json_array_response(raw_response)
+        if cache_key:
+            _store_cached_recommendations(cache_key, parsed)
+        return parsed
     except Exception as exc:
         print(f"Error en generate_recommendations: {exc}")
         return []

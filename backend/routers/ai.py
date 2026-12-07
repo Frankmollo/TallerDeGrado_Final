@@ -1,4 +1,5 @@
 import datetime
+import json
 import os
 import shutil
 from typing import Dict, List, Optional
@@ -10,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 import models
-from services import ai_service
+from services import ai_service, code_analyzer
 from services.security_service import ensure_owner_or_admin, get_current_user, require_seller
 
 router = APIRouter(prefix="/api/ai", tags=["Inteligencia Artificial"])
@@ -238,10 +239,61 @@ def analyze_quality(
     app = _get_owned_app_with_code(db, app_id, current_user)
 
     zip_path = _resolve_zip_path(app.url_codigo)
-    is_grade_a = ai_service.analyze_code_for_quality(zip_path, app.titulo)
-    app.sello_calidad = is_grade_a
+    if not zip_path:
+        raise HTTPException(status_code=400, detail="Archivo ZIP no encontrado")
+
+    try:
+        metrics = code_analyzer.analyze_zip_quality(zip_path)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    informe = ai_service.summarize_quality_audit(app.titulo, metrics)
+    current_version = (
+        db.query(models.AplicacionVersion)
+        .filter(
+            models.AplicacionVersion.aplicacion_id == app.id,
+            models.AplicacionVersion.es_actual == True,
+        )
+        .order_by(models.AplicacionVersion.fecha_creacion.desc())
+        .first()
+    )
+
+    audit = models.AuditoriaCalidad(
+        aplicacion_id=app.id,
+        version_id=current_version.id if current_version else None,
+        puntaje_total=metrics["puntaje_total"],
+        complejidad_promedio=metrics["complejidad_promedio"],
+        total_archivos=metrics["total_archivos"],
+        total_funciones=metrics["total_funciones"],
+        tiene_readme=metrics["tiene_readme"],
+        tiene_tests=metrics["tiene_tests"],
+        tiene_dependencias=metrics["tiene_dependencias"],
+        hallazgos_seguridad_json=json.dumps(metrics["hallazgos_seguridad"], ensure_ascii=False),
+        informe_llm=informe,
+        aprobado_grado_a=metrics["aprobado_grado_a"],
+    )
+    db.add(audit)
+    app.sello_calidad = metrics["aprobado_grado_a"]
     db.commit()
-    return {"sello_calidad": is_grade_a}
+    db.refresh(audit)
+
+    return {
+        "sello_calidad": app.sello_calidad,
+        "auditoria": {
+            "id": audit.id,
+            "puntaje_total": audit.puntaje_total,
+            "complejidad_promedio": float(audit.complejidad_promedio),
+            "total_archivos": audit.total_archivos,
+            "total_funciones": audit.total_funciones,
+            "tiene_readme": audit.tiene_readme,
+            "tiene_tests": audit.tiene_tests,
+            "tiene_dependencias": audit.tiene_dependencias,
+            "hallazgos_seguridad": metrics["hallazgos_seguridad"],
+            "informe_llm": audit.informe_llm,
+            "aprobado_grado_a": audit.aprobado_grado_a,
+            "fecha_auditoria": audit.fecha_auditoria,
+        },
+    }
 
 
 @router.post("/generate-manual/{app_id}")
@@ -334,7 +386,13 @@ def get_recommendations(
         for app in todas_activas
     ]
 
-    ai_results = ai_service.generate_recommendations(perfil, apps_data, excluir_ids=app_ids_vistos)
+    cache_key = f"{usuario_id}:{hash(tuple(sorted(perfil.items())))}"
+    ai_results = ai_service.generate_recommendations(
+        perfil,
+        apps_data,
+        excluir_ids=app_ids_vistos,
+        cache_key=cache_key,
+    )
     if not ai_results:
         return []
 
