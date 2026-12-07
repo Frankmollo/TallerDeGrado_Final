@@ -21,8 +21,8 @@ const Footer: React.FC = () => {
           <ul className="footer-links">
             <li><Link to="/user-guide">Guía de Usuario</Link></li>
             <li><Link to="/demo">Cuenta Demo</Link></li>
-            <li><Link to="/about">Estándar Grado A</Link></li>
-            <li><Link to="/marketplace">Explorar Catálogo</Link></li>
+            <li><Link to="/marketplace?grado_a=true">Apps Grado A</Link></li>
+            <li><Link to="/register">Publicar mi App</Link></li>
           </ul>
         </div>
 
@@ -32,7 +32,7 @@ const Footer: React.FC = () => {
             <li><Link to="/about">Acerca de NexusApp</Link></li>
             <li><Link to="/terms">Términos y Condiciones</Link></li>
             <li><Link to="/privacy">Política de Privacidad</Link></li>
-            <li><Link to="/about">Contacto U.A.G.R.M.</Link></li>
+            <li><Link to="/about#contacto">Contacto U.A.G.R.M.</Link></li>
           </ul>
         </div>
       </div>

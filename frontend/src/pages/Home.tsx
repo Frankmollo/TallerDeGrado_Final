@@ -161,7 +161,7 @@ const Home: React.FC = () => {
                   key={cat.id}
                   type="button"
                   className="category-chip"
-                  onClick={() => navigate(`/marketplace?q=${encodeURIComponent(cat.nombre)}`)}
+                  onClick={() => navigate(`/marketplace?category=${encodeURIComponent(cat.nombre)}`)}
                 >
                   <FontAwesomeIcon icon={faLayerGroup} style={{ fontSize: '0.75rem' }} />
                   {cat.nombre}

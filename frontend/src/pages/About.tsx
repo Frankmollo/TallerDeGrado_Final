@@ -1,6 +1,6 @@
 import React from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faBullseye, faEye, faStar } from '@fortawesome/free-solid-svg-icons';
+import { faBullseye, faEye, faStar, faEnvelope } from '@fortawesome/free-solid-svg-icons';
 
 const pageStyle: React.CSSProperties = {
   padding: '4rem 2rem',
@@ -72,7 +72,7 @@ const About: React.FC = () => {
         </p>
       </section>
 
-      <section className="info-page-card">
+      <section className="info-page-card" style={sectionStyle}>
         <h2 style={headingStyle}>
           <FontAwesomeIcon icon={faStar} style={{ color: '#f59e0b', marginRight: '8px' }} />
           Nuestros Valores
@@ -91,6 +91,19 @@ const About: React.FC = () => {
             altos estándares de seguridad, rendimiento, escalabilidad y usabilidad.
           </li>
         </ul>
+      </section>
+
+      <section id="contacto" className="info-page-card">
+        <h2 style={headingStyle}>
+          <FontAwesomeIcon icon={faEnvelope} style={{ color: 'var(--primary)', marginRight: '8px' }} />
+          Contacto Institucional U.A.G.R.M.
+        </h2>
+        <p style={paragraphStyle}>
+          Facultad de Ingeniería en Ciencias de la Computación y Telecomunicaciones (F.I.C.C.T.) —
+          Santa Cruz de la Sierra, Bolivia. Para consultas académicas, soporte de publicaciones o
+          reportes de seguridad escribe a{' '}
+          <strong style={{ color: 'var(--primary)' }}>soporte@nexusapp-uagrm.edu.bo</strong>.
+        </p>
       </section>
     </div>
   );

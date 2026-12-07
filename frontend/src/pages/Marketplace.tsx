@@ -116,6 +116,7 @@ const Marketplace: React.FC = () => {
   const qParam = searchParams.get('q') || '';
   const sortParam = searchParams.get('sort') || '';
   const categoryParam = searchParams.get('category') || '';
+  const gradoAParam = searchParams.get('grado_a') === 'true';
 
   const [searchDraft, setSearchDraft] = useState<{ q: string; value: string }>({
     q: qParam,
@@ -142,7 +143,10 @@ const Marketplace: React.FC = () => {
     sort: sortParam,
     value: defaultOrdering
   });
-  const [soloGradoA, setSoloGradoA] = useState(false);
+  const [soloGradoADraft, setSoloGradoADraft] = useState<{ param: boolean; value: boolean }>({
+    param: gradoAParam,
+    value: gradoAParam,
+  });
 
   const [isListening, setIsListening] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
@@ -156,6 +160,7 @@ const Marketplace: React.FC = () => {
   const searchTerm = searchDraft.q === qParam ? searchDraft.value : qParam;
   const debouncedSearch = debouncedDraft.q === qParam ? debouncedDraft.value : qParam;
   const ordering = orderingDraft.sort === sortParam ? orderingDraft.value : defaultOrdering;
+  const soloGradoA = soloGradoADraft.param === gradoAParam ? soloGradoADraft.value : gradoAParam;
 
   const matchedCategoryId = (() => {
     if (!categoryParam || categorias.length === 0) return '';
@@ -565,7 +570,7 @@ const Marketplace: React.FC = () => {
             style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '0 16px', height: '100%' }}
             onClick={() => {
               setAiRequest(null);
-              setSoloGradoA(prev => !prev);
+              setSoloGradoADraft({ param: gradoAParam, value: !soloGradoA });
             }}
             title="Mostrar solo aplicaciones con sello Grado A"
           >
