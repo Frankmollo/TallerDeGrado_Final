@@ -22,6 +22,7 @@ const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard'));
 const AdminApps = lazy(() => import('./pages/admin/AdminApps'));
 const AdminReports = lazy(() => import('./pages/admin/AdminReports'));
 const AdminUsers = lazy(() => import('./pages/admin/AdminUsers'));
+const AdminAudit = lazy(() => import('./pages/admin/AdminAudit'));
 const About = lazy(() => import('./pages/About'));
 const UserGuide = lazy(() => import('./pages/UserGuide'));
 const DemoMode = lazy(() => import('./pages/DemoMode'));
@@ -81,6 +82,7 @@ function MainLayout() {
             <Route path="apps" element={<AdminApps />} />
             <Route path="reports" element={<AdminReports />} />
             <Route path="users" element={<AdminUsers />} />
+            <Route path="audit" element={<AdminAudit />} />
             <Route path="*" element={<Navigate to="/admin" replace />} />
           </Route>
           <Route path="*" element={<Navigate to="/admin" replace />} />

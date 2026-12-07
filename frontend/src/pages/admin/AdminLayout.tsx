@@ -5,6 +5,7 @@ import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import {
   faBars,
   faChartLine,
+  faClipboardList,
   faShieldHalved,
   faExclamationCircle,
   faSignOutAlt,
@@ -13,6 +14,24 @@ import {
   faUsers
 } from '@fortawesome/free-solid-svg-icons';
 import { useAuth } from '../../context/AuthContext';
+import { API_BASE } from '../../config/api';
+
+const buildAvatarUrl = (fotoUrl?: string): string | null => {
+  if (!fotoUrl) return null;
+  if (fotoUrl.startsWith('http://') || fotoUrl.startsWith('https://')) {
+    return fotoUrl;
+  }
+  return `${API_BASE}${fotoUrl}`;
+};
+
+const extractInitials = (fullName?: string): string =>
+  (fullName || 'AD')
+    .split(' ')
+    .filter(Boolean)
+    .map(part => part[0])
+    .join('')
+    .toUpperCase()
+    .slice(0, 2);
 
 interface AdminNavItem {
   path: string;
@@ -24,7 +43,8 @@ const ADMIN_NAV_ITEMS: AdminNavItem[] = [
   { path: '/admin', label: 'Dashboard', icon: faChartLine },
   { path: '/admin/apps', label: 'Moderación de Apps', icon: faShieldHalved },
   { path: '/admin/reports', label: 'Resolución de Reportes', icon: faExclamationCircle },
-  { path: '/admin/users', label: 'Gestión de Usuarios', icon: faUsers }
+  { path: '/admin/users', label: 'Gestión de Usuarios', icon: faUsers },
+  { path: '/admin/audit', label: 'Bitácora de Auditoría', icon: faClipboardList }
 ];
 
 const AdminLayout: React.FC = () => {
@@ -213,7 +233,34 @@ const AdminLayout: React.FC = () => {
               <p style={{ margin: 0, fontSize: '0.85rem', fontWeight: 600, color: 'white' }}>{user.nombre}</p>
               <p style={{ margin: 0, fontSize: '0.75rem', color: '#3B82F6', fontWeight: 700, letterSpacing: '0.5px' }}>ADMINISTRADOR</p>
             </div>
-            <div style={{ width: '40px', height: '40px', borderRadius: '50%', background: 'linear-gradient(135deg, #3B82F6, #8B5CF6)', border: '2px solid rgba(255,255,255,0.1)' }} />
+            <div
+              style={{
+                width: '40px',
+                height: '40px',
+                borderRadius: '50%',
+                background: 'linear-gradient(135deg, #3B82F6, #8B5CF6)',
+                border: '2px solid rgba(255,255,255,0.1)',
+                overflow: 'hidden',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: 'white',
+                fontWeight: 700,
+                fontSize: '0.85rem',
+                flexShrink: 0,
+              }}
+              aria-label={`Avatar de ${user.nombre}`}
+            >
+              {buildAvatarUrl(user.foto_url) ? (
+                <img
+                  src={buildAvatarUrl(user.foto_url) ?? ''}
+                  alt={user.nombre}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                />
+              ) : (
+                extractInitials(user.nombre)
+              )}
+            </div>
           </div>
         </header>
 

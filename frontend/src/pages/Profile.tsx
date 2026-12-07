@@ -22,8 +22,23 @@ import {
   faFileContract
 } from '@fortawesome/free-solid-svg-icons';
 
+interface SubscriptionDetails {
+  id: number;
+  plan: string;
+  estado: string;
+  fecha_inicio: string;
+  fecha_fin_periodo: string | null;
+  cancelar_al_final: boolean;
+}
+
 const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
-const BILLING_CYCLE_MS = 30 * 24 * 60 * 60 * 1000;
+
+const formatSubscriptionDate = (value?: string | null): string => {
+  if (!value) return 'No definida';
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return 'No definida';
+  return parsed.toLocaleDateString('es-BO', { dateStyle: 'medium' });
+};
 
 const buildAvatarUrl = (fotoUrl?: string): string | null => {
   if (!fotoUrl) return null;
@@ -56,9 +71,8 @@ const Profile: React.FC = () => {
   const [photoLoading, setPhotoLoading] = useState(false);
   const [loadingPremium, setLoadingPremium] = useState(false);
   const [managingBilling, setManagingBilling] = useState(false);
-  const [nextBillingDate] = useState(() =>
-    new Date(Date.now() + BILLING_CYCLE_MS).toLocaleDateString()
-  );
+  const [subscription, setSubscription] = useState<SubscriptionDetails | null>(null);
+  const [subscriptionLoadedKey, setSubscriptionLoadedKey] = useState<string | null>(null);
 
   const location = useLocation();
   const navigate = useNavigate();
@@ -110,6 +124,50 @@ const Profile: React.FC = () => {
       cancelled = true;
     };
   }, [isPremiumSuccess, sessionId, isSimulatedUpgrade, user, updateLocalUser, navigate]);
+
+  const subscriptionRequestKey =
+    user && user.plan_suscripcion === 'PREMIUM' ? `${user.id}:${user.plan_suscripcion}` : null;
+  const loadingSubscription =
+    subscriptionRequestKey !== null && subscriptionLoadedKey !== subscriptionRequestKey;
+
+  useEffect(() => {
+    if (!subscriptionRequestKey) {
+      return;
+    }
+
+    let cancelled = false;
+
+    const loadSubscription = async () => {
+      try {
+        const res = await apiFetch(`${API_URL}/stripe/subscription`);
+        if (!res.ok) {
+          if (!cancelled) {
+            setSubscription(null);
+          }
+          return;
+        }
+        const data = (await res.json()) as SubscriptionDetails | null;
+        if (!cancelled) {
+          setSubscription(data);
+        }
+      } catch (err) {
+        console.error(err);
+        if (!cancelled) {
+          setSubscription(null);
+        }
+      } finally {
+        if (!cancelled) {
+          setSubscriptionLoadedKey(subscriptionRequestKey);
+        }
+      }
+    };
+
+    void loadSubscription();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [subscriptionRequestKey]);
 
   if (!user) return <Navigate to="/login" />;
 
@@ -712,23 +770,44 @@ const Profile: React.FC = () => {
             </div>
 
             <div className="glass-card" style={{ border: '1px solid rgba(245, 158, 11, 0.3)', background: 'linear-gradient(135deg, rgba(20,25,35,0.8), rgba(245,158,11,0.05))', padding: '32px' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '24px', marginBottom: '32px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '24px', marginBottom: '32px' }}>
                 <div>
                   <p style={{ color: 'var(--text-secondary)', margin: '0 0 8px 0', fontSize: '0.9rem' }}>Estado del Plan</p>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--success)', fontWeight: 'bold', fontSize: '1.2rem' }}>
-                    <FontAwesomeIcon icon={faCheckCircle} /> Activo
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: subscription?.estado === 'CANCELADA' ? '#ef4444' : 'var(--success)', fontWeight: 'bold', fontSize: '1.15rem' }}>
+                    <FontAwesomeIcon icon={loadingSubscription ? faSpinner : faCheckCircle} spin={loadingSubscription} />
+                    {loadingSubscription
+                      ? 'Consultando...'
+                      : subscription?.estado === 'CANCELADA'
+                        ? 'Cancelada'
+                        : subscription?.cancelar_al_final
+                          ? 'Activa (cancela al cierre)'
+                          : 'Activa'}
                   </div>
                 </div>
                 <div>
                   <p style={{ color: 'var(--text-secondary)', margin: '0 0 8px 0', fontSize: '0.9rem' }}>Facturación</p>
-                  <div style={{ color: 'var(--text-primary)', fontWeight: 'bold', fontSize: '1.2rem' }}>
+                  <div style={{ color: 'var(--text-primary)', fontWeight: 'bold', fontSize: '1.15rem' }}>
                     10.00 USD / mes
                   </div>
                 </div>
                 <div>
-                  <p style={{ color: 'var(--text-secondary)', margin: '0 0 8px 0', fontSize: '0.9rem' }}>Próximo cobro</p>
-                  <div style={{ color: 'var(--text-primary)', fontWeight: 'bold', fontSize: '1.2rem' }}>
-                    {nextBillingDate}
+                  <p style={{ color: 'var(--text-secondary)', margin: '0 0 8px 0', fontSize: '0.9rem' }}>Inicio de suscripción</p>
+                  <div style={{ color: 'var(--text-primary)', fontWeight: 'bold', fontSize: '1.15rem' }}>
+                    {loadingSubscription
+                      ? '...'
+                      : subscription
+                        ? formatSubscriptionDate(subscription.fecha_inicio)
+                        : 'Sin registro'}
+                  </div>
+                </div>
+                <div>
+                  <p style={{ color: 'var(--text-secondary)', margin: '0 0 8px 0', fontSize: '0.9rem' }}>Fin de periodo</p>
+                  <div style={{ color: 'var(--text-primary)', fontWeight: 'bold', fontSize: '1.15rem' }}>
+                    {loadingSubscription
+                      ? '...'
+                      : subscription?.fecha_fin_periodo
+                        ? formatSubscriptionDate(subscription.fecha_fin_periodo)
+                        : 'Renovación activa'}
                   </div>
                 </div>
               </div>
