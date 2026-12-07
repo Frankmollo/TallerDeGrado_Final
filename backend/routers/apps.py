@@ -4,7 +4,7 @@ import shutil
 from typing import List, Optional, Tuple
 import uuid
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -529,6 +529,7 @@ def get_app_structure(
         "archivos": [],
     }
     sbom = []
+    sandbox_entry = None
     resolved_zip = _resolve_existing_zip_path(app.url_codigo)
     if resolved_zip:
         try:
@@ -536,6 +537,7 @@ def get_app_structure(
         except ValueError:
             pass
         sbom = code_analyzer.extract_sbom_from_zip(resolved_zip[0])
+        sandbox_entry = code_analyzer.find_sandbox_entry_in_zip(resolved_zip[0])
 
     versiones = (
         db.query(models.AplicacionVersion)
@@ -554,7 +556,7 @@ def get_app_structure(
         has_readme=bool(ultima_auditoria.tiene_readme) if ultima_auditoria else False,
         has_tests=bool(ultima_auditoria.tiene_tests) if ultima_auditoria else False,
         has_deps=bool(sbom) or (bool(ultima_auditoria.tiene_dependencias) if ultima_auditoria else False),
-        has_demo=bool(app.demo_url),
+        has_demo=bool(app.demo_url) or bool(sandbox_entry),
         audit_score=ultima_auditoria.puntaje_total if ultima_auditoria else None,
         has_grade_a=bool(app.sello_calidad),
     )
@@ -565,7 +567,45 @@ def get_app_structure(
         "ultima_auditoria": _serialize_quality_audit(ultima_auditoria),
         "sbom": sbom,
         "trl": trl,
+        "sandbox_disponible": bool(sandbox_entry),
+        "sandbox_url": f"/api/apps/{app_id}/sandbox/" if sandbox_entry else None,
     }
+
+
+def _serve_sandbox_asset(app_id: int, asset_path: str, db: Session) -> Response:
+    app = db.query(models.Aplicacion).filter(models.Aplicacion.id == app_id).first()
+    if not app or app.estado != models.EstadoApp.ACTIVA.value:
+        raise HTTPException(status_code=404, detail="Sandbox no disponible para esta aplicación")
+
+    resolved_zip = _resolve_existing_zip_path(app.url_codigo)
+    if not resolved_zip:
+        raise HTTPException(status_code=404, detail="Archivo de aplicación no disponible")
+
+    asset = code_analyzer.read_sandbox_asset_from_zip(resolved_zip[0], asset_path)
+    if not asset:
+        raise HTTPException(status_code=404, detail="Recurso no encontrado en el sandbox")
+
+    content, media_type = asset
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={
+            "Content-Security-Policy": "sandbox allow-scripts allow-forms",
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.get("/{app_id}/sandbox")
+@router.get("/{app_id}/sandbox/")
+def get_app_sandbox_index(app_id: int, db: Session = Depends(get_db)):
+    return _serve_sandbox_asset(app_id, "index.html", db)
+
+
+@router.get("/{app_id}/sandbox/{asset_path:path}")
+def get_app_sandbox_asset(app_id: int, asset_path: str, db: Session = Depends(get_db)):
+    return _serve_sandbox_asset(app_id, asset_path, db)
 
 
 @router.post("/{app_id}/inquiries")

@@ -106,3 +106,26 @@ def test_sbom_extraction_and_trl_computation(tmp_path):
 def test_generate_license_key_format():
     key = models.generate_license_key()
     assert re.match(r"^NXS-\d{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$", key)
+
+
+def test_sandbox_zip_extractor_serves_web_assets_and_blocks_sensitive_files(tmp_path):
+    zip_path = tmp_path / "calc.zip"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr("web/index.html", "<h1>Calculadora</h1>")
+        zf.writestr("web/app.js", "console.log('ok');")
+        zf.writestr("web/.env", "SECRET=123")
+        zf.writestr("backend/main.py", "print('server')")
+
+    assert code_analyzer.find_sandbox_entry_in_zip(str(zip_path)) == "web/index.html"
+
+    html_asset = code_analyzer.read_sandbox_asset_from_zip(str(zip_path), "index.html")
+    assert html_asset is not None
+    assert b"Calculadora" in html_asset[0]
+    assert "text/html" in html_asset[1]
+
+    js_asset = code_analyzer.read_sandbox_asset_from_zip(str(zip_path), "app.js")
+    assert js_asset is not None
+    assert "javascript" in js_asset[1]
+
+    assert code_analyzer.read_sandbox_asset_from_zip(str(zip_path), ".env") is None
+    assert code_analyzer.read_sandbox_asset_from_zip(str(zip_path), "../backend/main.py") is None

@@ -1,6 +1,7 @@
 import ast
 import hashlib
 import json
+import mimetypes
 import os
 import re
 from typing import Dict, List, Optional, Tuple
@@ -10,9 +11,28 @@ MAX_ARCHIVE_SIZE_BYTES = 50 * 1024 * 1024
 MAX_UNCOMPRESSED_BYTES = 120 * 1024 * 1024
 MAX_ARCHIVE_ENTRIES = 2000
 MAX_FILE_READ_BYTES = 256 * 1024
+MAX_SANDBOX_ASSET_BYTES = 2 * 1024 * 1024
 MAX_TREE_ITEMS = 120
 GRADE_A_MIN_SCORE = 70
 GRADE_A_MIN_CODE_FILES = 2
+
+SANDBOX_ALLOWED_EXTENSIONS = {
+    ".html",
+    ".htm",
+    ".css",
+    ".js",
+    ".mjs",
+    ".json",
+    ".svg",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".webp",
+    ".gif",
+    ".ico",
+    ".woff2",
+    ".txt",
+}
 
 IGNORED_PATH_PARTS = {
     "node_modules",
@@ -472,3 +492,81 @@ def compute_trl_level(
         "etiqueta": "TRL 4 — Prueba de Concepto Académica",
         "descripcion": "Registro inicial en fase de estructuración.",
     }
+
+
+def find_sandbox_entry_in_zip(zip_path: str) -> Optional[str]:
+    if not zip_path or not os.path.exists(zip_path) or not zipfile.is_zipfile(zip_path):
+        return None
+
+    candidates: List[str] = []
+    try:
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            for info in zf.infolist():
+                if info.is_dir():
+                    continue
+                normalized = info.filename.replace("\\", "/").lstrip("/")
+                parts = [p for p in normalized.split("/") if p]
+                if not parts or any(part.lower() in IGNORED_PATH_PARTS for part in parts):
+                    continue
+                if parts[-1].lower() == "index.html":
+                    candidates.append(normalized)
+    except (zipfile.BadZipFile, OSError):
+        return None
+
+    if not candidates:
+        return None
+    candidates.sort(key=lambda path: (path.count("/"), len(path), path))
+    return candidates[0]
+
+
+def read_sandbox_asset_from_zip(
+    zip_path: str,
+    requested_path: str = "",
+) -> Optional[Tuple[bytes, str]]:
+    entry_html = find_sandbox_entry_in_zip(zip_path)
+    if not entry_html:
+        return None
+
+    base_dir = entry_html.rsplit("/", 1)[0] if "/" in entry_html else ""
+    cleaned = (requested_path or "").replace("\\", "/").strip("/")
+    if not cleaned:
+        cleaned = "index.html"
+
+    raw_segments = [seg for seg in cleaned.split("/") if seg]
+    if any(seg in (".", "..") or "\x00" in seg for seg in raw_segments):
+        return None
+
+    target_rel = "/".join(raw_segments)
+    ext = os.path.splitext(target_rel)[1].lower()
+    if ext not in SANDBOX_ALLOWED_EXTENSIONS:
+        return None
+
+    full_entry = f"{base_dir}/{target_rel}" if base_dir else target_rel
+
+    try:
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            matched_info = None
+            for info in zf.infolist():
+                if info.is_dir():
+                    continue
+                normalized = info.filename.replace("\\", "/").lstrip("/")
+                if normalized == full_entry:
+                    matched_info = info
+                    break
+            if not matched_info or matched_info.file_size > MAX_SANDBOX_ASSET_BYTES:
+                return None
+            content = zf.read(matched_info.filename)
+    except (zipfile.BadZipFile, KeyError, OSError):
+        return None
+
+    mime_type, _ = mimetypes.guess_type(target_rel)
+    if ext in (".html", ".htm"):
+        mime_type = "text/html; charset=utf-8"
+    elif ext == ".css":
+        mime_type = "text/css; charset=utf-8"
+    elif ext in (".js", ".mjs"):
+        mime_type = "application/javascript; charset=utf-8"
+    elif not mime_type:
+        mime_type = "application/octet-stream"
+
+    return content, mime_type

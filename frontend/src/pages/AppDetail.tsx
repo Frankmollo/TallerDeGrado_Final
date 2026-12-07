@@ -31,7 +31,9 @@ import {
   faFingerprint,
   faPaperPlane,
   faCubes,
-  faRocket
+  faRocket,
+  faPlay,
+  faExpand
 } from '@fortawesome/free-solid-svg-icons';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -137,9 +139,11 @@ interface AppStructurePayload {
   ultima_auditoria: QualityAuditInfo | null;
   sbom?: SbomDependencyItem[];
   trl?: TrlInfo | null;
+  sandbox_disponible?: boolean;
+  sandbox_url?: string | null;
 }
 
-type ArchitectureTab = 'structure' | 'audit' | 'versions';
+type ArchitectureTab = 'sandbox' | 'structure' | 'audit' | 'versions';
 
 const formatFileSize = (bytes: number): string => {
   if (bytes < 1024) return `${bytes} B`;
@@ -211,6 +215,7 @@ const AppDetail: React.FC = () => {
   const [inquiryMessage, setInquiryMessage] = useState('');
   const [inquiryBudget, setInquiryBudget] = useState('');
   const [submittingInquiry, setSubmittingInquiry] = useState(false);
+  const [sandboxExpanded, setSandboxExpanded] = useState(false);
 
   const [activeImageState, setActiveImageState] = useState<{ appId?: string; index: number }>({
     appId: id,
@@ -738,17 +743,20 @@ const AppDetail: React.FC = () => {
             </div>
           )}
 
-          <div className="glass-card">
+          <div id="app-sandbox-section" className="glass-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', marginBottom: '20px' }}>
               <h3 style={{ margin: 0, fontSize: '1.4rem', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <FontAwesomeIcon icon={faFolderOpen} color="var(--primary)" /> Arquitectura, Calidad y Versiones
+                <FontAwesomeIcon icon={faFolderOpen} color="var(--primary)" /> Arquitectura, Calidad y Pruebas
               </h3>
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                 {([
-                  { key: 'structure', label: 'Estructura del ZIP', icon: faFileCode },
-                  { key: 'audit', label: 'Auditoría Grado A', icon: faShieldHalved },
-                  { key: 'versions', label: 'Historial de Versiones', icon: faHistory }
-                ] as const).map(tab => {
+                  ...(structureData?.sandbox_disponible || app.demo_url
+                    ? [{ key: 'sandbox' as const, label: 'Probar en Vivo', icon: faPlay }]
+                    : []),
+                  { key: 'structure' as const, label: 'Estructura del ZIP', icon: faFileCode },
+                  { key: 'audit' as const, label: 'Auditoría Grado A', icon: faShieldHalved },
+                  { key: 'versions' as const, label: 'Historial de Versiones', icon: faHistory }
+                ]).map(tab => {
                   const isActive = activeArchTab === tab.key;
                   return (
                     <button
@@ -777,6 +785,78 @@ const AppDetail: React.FC = () => {
                 })}
               </div>
             </div>
+
+            {activeArchTab === 'sandbox' && (
+              <div>
+                {structureData?.sandbox_disponible || app.demo_url ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: '10px',
+                        padding: '10px 14px',
+                        borderRadius: '10px',
+                        background: 'var(--bg-color)',
+                        border: '1px solid var(--border-color)',
+                        fontSize: '0.84rem',
+                      }}
+                    >
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', color: 'var(--success)', fontWeight: 600 }}>
+                        <FontAwesomeIcon icon={faShieldHalved} />
+                        {structureData?.sandbox_disponible
+                          ? 'Sandbox Web aislado desde el ZIP (sin acceso a tu sesión)'
+                          : 'Demo interactiva externa embebida'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSandboxExpanded(prev => !prev)}
+                        className="btn btn-outline btn-sm"
+                        style={{ padding: '4px 10px', fontSize: '0.78rem' }}
+                      >
+                        <FontAwesomeIcon icon={faExpand} />
+                        {sandboxExpanded ? 'Tamaño normal' : 'Ampliar vista'}
+                      </button>
+                    </div>
+
+                    <div
+                      style={{
+                        borderRadius: '12px',
+                        overflow: 'hidden',
+                        border: '1px solid var(--border-color)',
+                        background: '#ffffff',
+                      }}
+                    >
+                      <iframe
+                        title={`Prueba interactiva de ${app.titulo}`}
+                        src={
+                          structureData?.sandbox_disponible && structureData.sandbox_url
+                            ? resolveMediaUrl(structureData.sandbox_url)
+                            : (app.demo_url ?? '')
+                        }
+                        sandbox={
+                          structureData?.sandbox_disponible
+                            ? 'allow-scripts allow-forms'
+                            : 'allow-scripts allow-forms allow-same-origin allow-popups'
+                        }
+                        style={{
+                          width: '100%',
+                          height: sandboxExpanded ? '720px' : '540px',
+                          border: 'none',
+                          display: 'block',
+                        }}
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div style={{ textAlign: 'center', padding: '32px 16px', background: 'var(--surface-hover)', borderRadius: '12px', border: '1px dashed var(--border-color)', color: 'var(--text-secondary)' }}>
+                    Esta aplicación no incluye una interfaz web ejecutable en sandbox.
+                  </div>
+                )}
+              </div>
+            )}
 
             {activeArchTab === 'structure' && (
               <div>
@@ -1132,6 +1212,33 @@ const AppDetail: React.FC = () => {
             <div style={{ fontSize: '3.5rem', fontWeight: 800, fontFamily: 'var(--font-heading)', color: 'var(--text-primary)', marginBottom: '24px', lineHeight: 1, letterSpacing: '-1px' }}>
               Bs. {app.precio_venta.toFixed(2)}
             </div>
+
+            {(structureData?.sandbox_disponible || app.demo_url) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveArchTabState({ appId: id, tab: 'sandbox' });
+                  document.getElementById('app-sandbox-section')?.scrollIntoView({ behavior: 'smooth' });
+                }}
+                className="btn btn-outline"
+                style={{
+                  width: '100%',
+                  padding: '12px 16px',
+                  fontSize: '0.98rem',
+                  fontWeight: 700,
+                  marginBottom: '12px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '10px',
+                  borderColor: 'var(--success)',
+                  color: 'var(--success)',
+                }}
+              >
+                <FontAwesomeIcon icon={faPlay} />
+                Probar App en Vivo (Sandbox)
+              </button>
+            )}
 
             {app.demo_url && (
               <a
